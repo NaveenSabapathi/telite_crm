@@ -1,6 +1,8 @@
 import React, { useEffect, useState, FormEvent } from "react";
 import { call, login, logout, refresh, clearAccess, Mode } from "../api";
 import { OperationsWorkspace } from "../views/OperationsWorkspace";
+import { EnterpriseProvider } from "../enterprise/shared";
+import { IssueReporter } from "../enterprise/Support";
 import { Field } from "../components/Field";
 import { PlatformViews } from "../views/PlatformViews";
 import { CompanyViews } from "../views/CompanyViews";
@@ -153,6 +155,7 @@ export default function Administration() {
     await work(async () => {
       const body = {
         name: f.get("name"),
+        industry: f.get("industry") || "hardware_service",
         slug: f.get("slug"),
         timezone: "Asia/Kolkata",
         currency: "INR",
@@ -477,17 +480,19 @@ export default function Administration() {
     (profile?.user.role !== "COMPANY_ADMIN" || page === "operations")
   )
     return (
-      <OperationsWorkspace
-        profile={profile}
-        onAdmin={() => setPage("employees")}
-        onLogout={async () => {
-          await logout(mode);
-          setSigned(false);
-          setProfile(null);
-        }}
-      />
+      <EnterpriseProvider>
+        <OperationsWorkspace
+          profile={profile}
+          onAdmin={() => setPage("employees")}
+          onLogout={async () => {
+            await logout(mode);
+            setSigned(false);
+            setProfile(null);
+          }}
+        />
+      </EnterpriseProvider>
     );
-  return (
+  const content = (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
@@ -652,6 +657,14 @@ export default function Administration() {
           <span>Company data stays within its authorized workspace.</span>
         </footer>
       </main>
+      {mode === "tenant" && profile && (
+        <IssueReporter profile={profile} route={"/administration/" + page} />
+      )}
     </div>
+  );
+  return mode === "tenant" ? (
+    <EnterpriseProvider>{content}</EnterpriseProvider>
+  ) : (
+    content
   );
 }

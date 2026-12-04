@@ -8,6 +8,9 @@ export default defineConfig({
     headless: true,
     launchOptions: {
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+      args: process.env.E2E_CHROMIUM_ARGS
+        ? JSON.parse(process.env.E2E_CHROMIUM_ARGS)
+        : [],
     },
     trace: "retain-on-failure",
   },

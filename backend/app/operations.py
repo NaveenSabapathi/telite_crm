@@ -21,7 +21,7 @@ def operations_identity(request: Request, identity=Depends(tenant_identity)):
         tenant_active(db)
         user = one(
             db,
-            "SELECT id,role,active,token_version FROM app.users WHERE tenant_id=app.current_tenant() AND id=:id",
+            "SELECT * FROM app.users WHERE tenant_id=app.current_tenant() AND id=:id",
             id=request.state.user["id"],
         )
         if not user or not user["active"] or user["token_version"] != request.state.user["token_version"]:
@@ -34,6 +34,7 @@ def operations_identity(request: Request, identity=Depends(tenant_identity)):
         )
         if not session:
             fail()
+        request.state.user = user
         yield db
 
 
@@ -82,7 +83,22 @@ def version(row, request):
 
 
 def public(row):
-    return {k: v for k, v in row.items() if k not in ("tenant_id", "inline_data", "object_key", "sha256", "otp_hash")}
+    result = {k: v for k, v in row.items() if k not in ("tenant_id", "inline_data", "object_key", "sha256", "otp_hash")}
+    if "punch_in" in row and "scheduled_end" in row:
+        complete = row["punch_out"] is not None and row["status"] != "REVIEW"
+        worked = (
+            max(0, (row["punch_out"] - row["punch_in"]).total_seconds() / 60 - row["break_minutes"]) if complete else 0
+        )
+        planned = max(0, (row["scheduled_end"] - row["scheduled_start"]).total_seconds() / 60 - row["break_minutes"])
+        result.update(
+            worked_hours=round(worked / 60, 4),
+            early_exit_minutes=max(0, int((row["scheduled_end"] - row["punch_out"]).total_seconds() / 60))
+            if complete
+            else 0,
+            calculated_overtime_minutes=max(0, int(worked - planned)),
+            approved_overtime_minutes=row["approved_overtime_minutes"],
+        )
+    return result
 
 
 def assigned(db, table, identifier, request, lock=False):
@@ -163,18 +179,73 @@ def local_instant(day, value, zone, end=False):
     fail(422, "INVALID_LOCAL_SCHEDULE")
 
 
-def schedule(db, user, clock=None):
-    clock = clock or now()
-    branch = record(db, "branches", user["branch_id"])
-    shift = record(db, "shifts", user["shift_id"])
+def shift_on_date(db, user, day, configuration=None):
+    """Dated roster wins over dated fixed assignment, then employee default."""
+    if configuration is not None:
+        for roster in configuration["rosters"].get(user["id"], []):
+            if roster["starts_on"] <= day <= roster["ends_on"]:
+                sid = roster["shift_ids"][(day - roster["starts_on"]).days % roster["cycle_days"]]
+                return configuration["shifts"][sid] if sid else None
+        for assignment in configuration["assignments"].get(user["id"], []):
+            if assignment["effective_from"] <= day and (
+                assignment["effective_to"] is None or assignment["effective_to"] >= day
+            ):
+                return configuration["shifts"][assignment["shift_id"]]
+        return configuration["shifts"][user["shift_id"]]
+    roster = one(
+        db,
+        """SELECT starts_on,cycle_days,shift_ids FROM app.rosters
+        WHERE tenant_id=app.current_tenant() AND user_id=:uid AND active AND starts_on<=:day AND ends_on>=:day""",
+        uid=user["id"],
+        day=day,
+    )
+    if roster:
+        sid = roster["shift_ids"][(day - roster["starts_on"]).days % roster["cycle_days"]]
+        return record(db, "shifts", sid) if sid else None
+    assignment = one(
+        db,
+        """SELECT shift_id FROM app.shift_assignments WHERE tenant_id=app.current_tenant()
+        AND user_id=:uid AND effective_from<=:day AND (effective_to IS NULL OR effective_to>=:day)
+        ORDER BY effective_from DESC LIMIT 1""",
+        uid=user["id"],
+        day=day,
+    )
+    return record(db, "shifts", assignment["shift_id"] if assignment else user["shift_id"])
+
+
+def schedule_on_date(db, user, day, configuration=None):
+    branch = (
+        configuration["branches"][user["branch_id"]]
+        if configuration is not None
+        else record(db, "branches", user["branch_id"])
+    )
+    shift = shift_on_date(db, user, day, configuration)
+    if not shift:
+        return branch, None, day, None, None
     zone = ZoneInfo(branch["timezone"])
-    local = clock.astimezone(zone)
-    day = local.date()
-    if shift["end_day_offset"] and local.timetz().replace(tzinfo=None) < shift["end_local"]:
-        day -= timedelta(days=1)
     start = local_instant(day, shift["start_local"], zone)
     end = local_instant(day + timedelta(days=shift["end_day_offset"]), shift["end_local"], zone, True)
     return branch, shift, day, start, end
+
+
+def schedule(db, user, clock=None):
+    clock = clock or now()
+    branch = record(db, "branches", user["branch_id"])
+    day = clock.astimezone(ZoneInfo(branch["timezone"])).date()
+    previous = schedule_on_date(db, user, day - timedelta(days=1))
+    if previous[1] and previous[1]["end_day_offset"] and previous[3] <= clock < previous[4]:
+        return previous
+    result = schedule_on_date(db, user, day)
+    if not result[1]:
+        # Status remains available on an off day; attendance commands check weekdays.
+        shift = dict(record(db, "shifts", user["shift_id"]))
+        shift["weekdays"] = []
+        start = local_instant(day, shift["start_local"], ZoneInfo(branch["timezone"]))
+        end = local_instant(
+            day + timedelta(days=shift["end_day_offset"]), shift["end_local"], ZoneInfo(branch["timezone"]), True
+        )
+        return branch, shift, day, start, end
+    return result
 
 
 def location(db, request, fix, purpose, fence=None):

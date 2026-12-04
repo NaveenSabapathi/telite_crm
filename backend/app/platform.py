@@ -122,7 +122,7 @@ def create(body: CreateTenant, request: Request):
             if existing["creation_hash"] != fingerprint or existing["created_by"] != request.state.platform_user["id"]:
                 fail(409, "IDEMPOTENCY_CONFLICT")
             return {k: v for k, v in existing.items() if k not in ("creation_hash", "created_by")}
-        values = body.model_dump(exclude={"branch", "shift", "admin", "features"})
+        values = body.model_dump(exclude={"branch", "shift", "admin", "features", "industry"})
         run(
             db,
             """INSERT INTO control.tenants(id,name,slug,status,timezone,currency,max_active_employees,storage_quota_bytes,valid_until,creation_key,creation_hash,created_by)
@@ -132,6 +132,11 @@ def create(body: CreateTenant, request: Request):
             key=key,
             hash=fingerprint,
             actor=request.state.platform_user["id"],
+        )
+        run(
+            db,
+            "UPDATE app.enterprise_settings SET industry=:industry WHERE tenant_id=app.current_tenant()",
+            industry=body.industry,
         )
         branch = uuid4()
         shift = uuid4()
@@ -186,6 +191,9 @@ def detail(tid: UUID):
             fail(404, "NOT_FOUND")
         return {
             **tenant,
+            "industry": one(db, "SELECT industry FROM app.enterprise_settings WHERE tenant_id=app.current_tenant()")[
+                "industry"
+            ],
             "features": {
                 r["feature"]: r["enabled"] for r in many(db, "SELECT feature,enabled FROM control.tenant_features")
             },
@@ -290,3 +298,21 @@ def health():
                 db, "SELECT count(*) AS count FROM control.tenants WHERE status='ACTIVE' AND valid_until>now()"
             )["count"],
         }
+
+
+@router.get("/tenants/{tid}/support-issues", dependencies=[Depends(platform_identity)])
+def support_issues(tid: UUID, request: Request, limit: int = 25, offset: int = 0):
+    if not 1 <= limit <= 100 or offset < 0:
+        fail(422, "INVALID_PAGINATION")
+    with tenant_db(tid, "control") as db:
+        if not one(db, "SELECT id FROM control.tenants WHERE id=:id", id=tid):
+            fail(404, "NOT_FOUND")
+        rows = many(
+            db,
+            """SELECT id,user_id,category,description,diagnostics,contact_number,created_at,screenshot_media_id
+            FROM app.support_issues WHERE tenant_id=app.current_tenant() ORDER BY created_at DESC,id LIMIT :limit OFFSET :offset""",
+            limit=limit,
+            offset=offset,
+        )
+        platform_audit(db, request, "SUPPORT_ISSUES_READ", tid, "Platform support review")
+        return {"data": rows}

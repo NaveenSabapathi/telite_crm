@@ -152,6 +152,24 @@ export function PlatformViews({
         <form className="panel form-panel" onSubmit={createCompany}>
           <h2>Company details</h2>
           <div className="grid">
+            <label className="field">
+              <span>Industry profile</span>
+              <select name="industry">
+                <option value="hardware_service">
+                  Hardware Sales &amp; Service
+                </option>
+                <option value="textiles">
+                  Garments &amp; Textile Manufacturing
+                </option>
+                <option value="hardware_manufacturing">
+                  Hardware Manufacturing
+                </option>
+                <option value="construction">
+                  Construction &amp; Infrastructure
+                </option>
+                <option value="healthcare">Hospital &amp; Healthcare</option>
+              </select>
+            </label>
             <Field label="Company name" name="name" required maxLength={150} />
             <Field
               label="Unique slug"
@@ -214,8 +232,8 @@ export function PlatformViews({
               label="Geofence radius (metres)"
               name="radius"
               type="number"
-              min={25}
-              max={5000}
+              min={50}
+              max={2000}
               defaultValue={150}
               required
             />

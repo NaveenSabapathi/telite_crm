@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     allowed_hosts: str = "localhost,127.0.0.1,testserver"
     access_token_ttl_seconds: int = 600
     refresh_token_ttl_seconds: int = 1209600
+    geocoder_search_url: str = "https://nominatim.openstreetmap.org/search"
+    fcm_service_account_file: str = ""
+    meta_graph_version: str = "v25.0"
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
@@ -38,6 +41,8 @@ class Settings(BaseSettings):
             len(self.platform_jwt_secret) < 48 or self.platform_jwt_secret == self.jwt_secret
         ):
             raise ValueError("Platform signing secret must be independent and at least 48 characters")
+        if not self.geocoder_search_url.startswith("https://"):
+            raise ValueError("Geocoder must use HTTPS")
         if self.app_env == "production":
             if not self.cookie_secure or not self.public_web_url.startswith("https://"):
                 raise ValueError("Production requires HTTPS and Secure cookies")

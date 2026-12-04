@@ -74,11 +74,23 @@ export async function call(
     ...((options.headers as Record<string, string>) || {}),
   };
   if (access) headers.Authorization = "Bearer " + access;
-  let response = await fetch(path, {
-    ...options,
-    headers,
-    credentials: "same-origin",
-  });
+  const request = () =>
+    fetch(path, { ...options, headers, credentials: "same-origin" });
+  let response: Response;
+  try {
+    response = await request();
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    if (headers["Idempotency-Key"]) {
+      try {
+        response = await request();
+      } catch {
+        throw new Error(
+          "Connection lost. Refresh the record or list to check whether this action completed before trying again.",
+        );
+      }
+    } else throw error;
+  }
   if (response.status === 401 && retry) {
     await refresh(mode);
     return call(path, options, mode, false);
@@ -87,7 +99,9 @@ export async function call(
   if (
     response.ok &&
     (response.headers.get("content-type")?.includes("application/pdf") ||
-      response.headers.get("content-type")?.includes("text/csv"))
+      response.headers.get("content-type")?.includes("text/csv") ||
+      response.headers.get("content-type")?.includes("spreadsheetml") ||
+      response.headers.get("content-type")?.startsWith("image/"))
   )
     return response.blob();
   const body = await response.json().catch(() => ({}));
@@ -104,6 +118,21 @@ export async function call(
       TENANT_INACTIVE:
         "This company is suspended or its subscription has expired.",
       RATE_LIMITED: "Too many attempts. Please try again later.",
+      ATTENDANCE_PHOTO_REQUIRED:
+        "Capture a fresh selfie before punching attendance.",
+      FRESH_SELFIE_REQUIRED: "The photo expired. Retake it and try again.",
+      OD_WINDOW_EXPIRED:
+        "The OD approval window has expired. Contact your Level 1 administrator.",
+      SELF_APPROVAL_FORBIDDEN: "You cannot approve your own request.",
+      REPORTING_SUPERVISOR_REQUIRED:
+        "Ask your administrator to assign your reporting supervisor.",
+      HIERARCHY_ADMIN_REQUIRED:
+        "Only Level 1 or 2 administrators can change these settings.",
+      WHATSAPP_NOT_CONFIGURED:
+        "Save a sender phone ID, access token and recipients before sending a test report.",
+      GEOCODER_BUSY: "Address search is busy. Wait a moment and search again.",
+      GEOCODER_UNAVAILABLE:
+        "Address search is unavailable. Place the pin or enter coordinates instead.",
       QUOTA_BELOW_CURRENT_USAGE: "The new limit is below current usage.",
     };
     throw new Error(messages[code] || code.replaceAll("_", " "));

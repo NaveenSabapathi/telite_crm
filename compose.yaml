@@ -5,6 +5,8 @@ x-app-env: &app-env
   COOKIE_SECURE: ${COOKIE_SECURE:-false}
   FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:?Set a Fernet key}
   SMTP_HOST: ${SMTP_HOST:-mailpit}
+  GEOCODER_SEARCH_URL: ${GEOCODER_SEARCH_URL:-https://nominatim.openstreetmap.org/search}
+  META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v25.0}
   SMTP_PORT: ${SMTP_PORT:-1025}
   SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
   SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS:-noreply@example.com}
@@ -61,6 +63,7 @@ services:
     environment:
       <<: *app-env
       DATABASE_URL: postgresql+psycopg://crm_mail:${MAIL_DB_PASSWORD}@db:5432/telite
+      FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       OPERATIONS_DATABASE_URL: postgresql+psycopg://crm_operations:${OPERATIONS_DB_PASSWORD}@db:5432/telite

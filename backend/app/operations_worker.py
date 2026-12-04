@@ -46,10 +46,13 @@ def deliver_report(email, report):
 def reminders(db):
     enabled = flags(db)
     clock = now()
+    from .enterprise import config
+
+    enterprise = config(db)
     if enabled.get("attendance_gps"):
         for user in many(
             db,
-            "SELECT id,branch_id,shift_id FROM app.users WHERE tenant_id=app.current_tenant() AND active AND NOT must_reset_password",
+            "SELECT id,branch_id,shift_id,reporting_supervisor_id FROM app.users WHERE tenant_id=app.current_tenant() AND active AND NOT must_reset_password",
         ):
             branch, shift, day, start, end = schedule(db, user, clock)
             if day.isoweekday() not in shift["weekdays"]:
@@ -76,12 +79,22 @@ def reminders(db):
                 day=day,
             )
             kind = None
-            if start - timedelta(minutes=10) <= clock < start and not punch:
+            if start - timedelta(minutes=enterprise["pre_shift_minutes"]) <= clock < start and not punch:
                 kind = "SHIFT_UPCOMING"
             elif start + timedelta(minutes=shift["grace_minutes"]) < clock < end and not punch:
                 kind = "SHIFT_LATE"
             if kind:
                 notify(db, user["id"], kind, user["id"], f"{kind}:{day}:{shift['version']}")
+                if kind == "SHIFT_LATE" and enterprise["notify_supervisor"]:
+                    notify(
+                        db,
+                        user["reporting_supervisor_id"],
+                        "TEAM_MISSED_PUNCH_IN",
+                        user["id"],
+                        f"missed-in:{user['id']}:{day}",
+                    )
+            if punch and not punch["punch_out"] and end <= clock < end + timedelta(minutes=30):
+                notify(db, user["id"], "SHIFT_PUNCH_OUT_DUE", punch["id"], f"out:{punch['id']}")
         # Query open records independently: overnight/date boundaries must not hide missed checkout.
         for row in many(
             db,

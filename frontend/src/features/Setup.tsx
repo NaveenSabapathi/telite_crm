@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { GeofenceMap, type Fence } from "../enterprise/Maps";
+import { RosterManager } from "../enterprise/Organization";
+import { allUsers } from "../enterprise/shared";
 import { Field } from "../components/Field";
 import { get, post, patch, form } from "./client";
 export function Setup({ run }: any) {
@@ -6,7 +9,7 @@ export function Setup({ run }: any) {
     [users, setUsers] = useState<any[]>([]);
   async function load() {
     setData(await get("/workforce/settings"));
-    setUsers((await get("/users?limit=100")).data);
+    setUsers(await allUsers());
   }
   useEffect(() => {
     void run(load);
@@ -14,64 +17,18 @@ export function Setup({ run }: any) {
   return (
     <>
       <h2>Office geofences & shifts</h2>
-      {[...data.branches, null].map((b: any, i: number) => (
-        <form
-          className="panel form-panel"
-          key={"b" + i + ":" + b?.version}
-          onSubmit={(e) => {
-            const f = form(e);
-            void run(async () => {
-              const body = {
-                ...f,
-                lat: Number(f.lat),
-                lng: Number(f.lng),
-                radius_m: Number(f.radius_m),
-              };
-              if (b) await patch("/branches/" + b.id, body, b.version);
-              else await post("/branches", body);
-              await load();
-            });
-          }}
-        >
-          <h3>{b ? b.name : "Add branch"}</h3>
-          <Field
-            label="Branch name"
-            name="name"
-            defaultValue={b?.name}
-            required
-          />
-          <Field
-            label="Office address"
-            name="address"
-            defaultValue={b?.address}
-            required
-          />
-          <Field
-            label="Office latitude"
-            name="lat"
-            type="number"
-            step="any"
-            defaultValue={b?.lat}
-            required
-          />
-          <Field
-            label="Office longitude"
-            name="lng"
-            type="number"
-            step="any"
-            defaultValue={b?.lng}
-            required
-          />
-          <Field
-            label="Geofence radius (metres)"
-            name="radius_m"
-            type="number"
-            min={25}
-            max={5000}
-            defaultValue={b?.radius_m || 150}
-          />
-          <button>{b ? "Save branch" : "Add branch"}</button>
-        </form>
+      <p>
+        Set branch boundaries on the map, configure weekly offs, then assign
+        fixed or rotational schedules.
+      </p>
+      {[...data.branches, null].map((branch: any, index: number) => (
+        <BranchForm
+          key={String(branch?.id || index) + ":" + branch?.version}
+          branch={branch}
+          initial={data.branches[0]}
+          run={run}
+          reload={load}
+        />
       ))}
       {[...data.shifts, null].map((s: any, i: number) => (
         <form
@@ -128,12 +85,7 @@ export function Setup({ run }: any) {
             max={120}
             defaultValue={s?.grace_minutes ?? 15}
           />
-          <Field
-            label="ISO weekdays (Monday=1, comma separated)"
-            name="weekdays"
-            defaultValue={s?.weekdays.join(",") || "1,2,3,4,5,6"}
-            required
-          />
+          <Weekdays initial={s?.weekdays || [1, 2, 3, 4, 5, 6]} />
           <button>{s ? "Save shift" : "Add shift"}</button>
         </form>
       ))}
@@ -195,6 +147,86 @@ export function Setup({ run }: any) {
         />
         <button>Save employee schedule</button>
       </form>
+      <RosterManager run={run} />
     </>
+  );
+}
+
+function BranchForm({ branch, initial, run, reload }: any) {
+  const [fence, setFence] = useState<Fence>({
+    lat: Number(branch?.lat ?? initial?.lat ?? 0),
+    lng: Number(branch?.lng ?? initial?.lng ?? 0),
+    radius_m: Number(branch?.radius_m ?? 150),
+  });
+  const [positioned, setPositioned] = useState(Boolean(branch));
+  return (
+    <form
+      className="panel form-panel"
+      onSubmit={(e) => {
+        const f = form(e);
+        void run(async () => {
+          const body = { name: f.name, address: f.address, ...fence };
+          if (branch)
+            await patch("/branches/" + branch.id, body, branch.version);
+          else await post("/branches", body);
+          await reload();
+        });
+      }}
+    >
+      <h3>{branch ? branch.name : "Add branch"}</h3>
+      <Field
+        label="Branch name"
+        name="name"
+        defaultValue={branch?.name}
+        maxLength={150}
+        required
+      />
+      <Field
+        label="Office address"
+        name="address"
+        defaultValue={branch?.address}
+        maxLength={1000}
+        required
+      />
+      <GeofenceMap
+        value={fence}
+        onChange={(value) => {
+          setFence(value);
+          setPositioned(true);
+        }}
+      />
+      {!positioned && <p>Select the location before saving this new branch.</p>}
+      <button
+        disabled={!positioned || fence.radius_m < 50 || fence.radius_m > 2000}
+      >
+        {branch ? "Save branch" : "Add branch"}
+      </button>
+    </form>
+  );
+}
+function Weekdays({ initial }: { initial: number[] }) {
+  const [days, setDays] = useState(initial);
+  return (
+    <fieldset className="weekday-picker">
+      <legend>Working weekdays · unchecked days are weekly offs</legend>
+      {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day, index) => (
+        <label className="check" key={day}>
+          <input
+            type="checkbox"
+            checked={days.includes(index + 1)}
+            onChange={(e) =>
+              setDays(
+                e.target.checked
+                  ? [...days, index + 1].sort()
+                  : days.filter((d) => d !== index + 1),
+              )
+            }
+          />
+          {day}
+        </label>
+      ))}
+      <input name="weekdays" value={days.join(",")} readOnly type="hidden" />
+      {!days.length && <p role="alert">Choose at least one working day.</p>}
+    </fieldset>
   );
 }
