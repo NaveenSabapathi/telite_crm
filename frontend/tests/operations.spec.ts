@@ -138,15 +138,15 @@ test("company dashboard report downloads and sales conversion", async ({
   await page.getByLabel("Stage change reason").fill("Customer accepted offer");
   await page.getByLabel("Won value", { exact: true }).fill("12000");
   await page.getByRole("button", { name: "Update lead stage" }).click();
-  const converted = page.waitForEvent("dialog");
+  const converted = page.waitForEvent("dialog").then(async (dialog) => {
+    const message = dialog.message();
+    await dialog.accept();
+    return message;
+  });
   await page
     .getByRole("button", { name: "Convert won lead to service ticket" })
     .click();
-  const confirmation = await converted;
-  expect(confirmation.message()).toBe(
-    "Installation ticket #2 is ready for dispatch.",
-  );
-  await confirmation.accept();
+  expect(await converted).toBe("Installation ticket #2 is ready for dispatch.");
   await page
     .getByRole("button", { name: "Service Tickets", exact: true })
     .click();
