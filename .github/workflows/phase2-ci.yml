@@ -117,8 +117,9 @@ jobs:
         env:
           RELEASE_SHA: ${{ github.sha }}
         run: |
-          docker build -f infra/backend.Dockerfile -t "ghcr.io/naveensabapathi/telite_crm-backend:sha-$RELEASE_SHA" .
-          docker build -f infra/frontend.Dockerfile -t "ghcr.io/naveensabapathi/telite_crm-web:sha-$RELEASE_SHA" .
+          IMAGE_PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker build -f infra/backend.Dockerfile -t "$IMAGE_PREFIX-backend:sha-$RELEASE_SHA" .
+          docker build -f infra/frontend.Dockerfile -t "$IMAGE_PREFIX-web:sha-$RELEASE_SHA" .
           docker pull postgres:17-alpine
           PG_IMAGE=$(docker image inspect postgres:17-alpine --format '{{index .RepoDigests 0}}')
           python scripts/production/smoke_env.py "$PG_IMAGE" "$RELEASE_SHA" /tmp/crm-smoke.env
