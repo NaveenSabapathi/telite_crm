@@ -61,6 +61,7 @@ class Name(Strict):
 
 
 class EmployeeHierarchy(Strict):
+    phone: str | None = Field(default=None, pattern=r"^\+?[1-9]\d{7,14}$")
     hierarchy_level_id: UUID
     reporting_supervisor_id: UUID | None = None
     department_id: UUID | None = None

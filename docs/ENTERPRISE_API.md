@@ -142,3 +142,27 @@ Official provider contracts reviewed for this implementation:
 - [FCM send endpoint](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages/send)
 
 Live SMTP/Meta/FCM credentials were not supplied. Automated verification uses real local SMTP, actual RSA-signed OAuth requests against a controlled HTTP transport, and real PostgreSQL roles; it does not send messages to external recipients.
+
+## Checkpoint 2 frontend integration additions
+
+The enterprise frontend now uses these authenticated additions without changing migration `0004` or adding tables:
+
+| Method | Path | Contract |
+|---|---|---|
+| POST | `/maps/search` | Company Admin submits `{ "query": "public address or landmark" }`; returns `data` entries with `label`, `lat`, `lng` |
+| GET | `/work-sites` | Authorized work-site choices, restricted to the employee's assigned tickets/leads or Company Admin access |
+| GET | `/metadata/{entity}/{id}` | Level 1/2 Company Admin reads current custom values and optimistic version |
+
+`GET /enterprise/settings` also returns `timezone`, `currency`, and effective `permissions.manage_enterprise` / `permissions.override_expired_od`. These are derived from authenticated server state; the UI does not grant authority. Roster listing includes `active`, and expense/OD listings include the request employee's display name through tenant-scoped joins.
+
+Employee hierarchy updates accept optional `phone`, an international number with 8–15 digits and an optional leading `+`. Omit it to preserve the stored number; explicit null clears it. `/me` and employee listings include this existing contact column. The frontend organization editor saves contact details atomically with the organization profile, then refreshes the original access table and current profile.
+
+**Run privilege provisioning when deploying Checkpoint 2**, even though no migration is added: the operations role needs `UPDATE(phone)` on `app.users`. The existing migration service already runs `alembic upgrade head` followed by `python -m app.provision roles`.
+
+### Map provider operation
+
+Leaflet 1.9.4 renders OpenStreetMap tiles, draggable pins and geofence circles without an API key. Address search is deliberate, submit-only Nominatim search; there is no autocomplete or periodic geocoding. A database advisory lock shared by all tenants/processes holds until at least 1.05 seconds after an upstream request ends. Concurrent searches fail fast with a retry message. An in-memory bounded cache holds up to 256 public address results for 24 hours per process. No authorization header or tenant identifier is sent to the geocoder.
+
+`GEOCODER_SEARCH_URL` defaults to `https://nominatim.openstreetmap.org/search` and is configurable on the server without rebuilding the frontend. Both Compose variants pass it to the API. Use HTTPS. For public Nominatim, the operator must keep application-wide traffic moderate, retain attribution and the identifying headers, avoid personal/confidential input, and comply with the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/). Switch to a suitable hosted/self-hosted service if application scale or provider requirements call for it. Multiple independent deployments must not collectively exceed provider limits. The UI links to the policy and explains what is sent.
+
+External geocoder and tile reachability depend on network access. The editor retains manual coordinates, pin placement and circle controls when tiles/search fail. Provider responses are validated, and upstream errors expose safe application codes. Geocoder tests use a controlled HTTP transport; no live public geocoding was used for automated verification.

@@ -175,6 +175,7 @@ def presets(db=Depends(identity)):
 def read_settings(request: Request, db=Depends(identity)):
     row = config(db)
     preset = PRESETS[row["industry"]]
+    regional = one(db, "SELECT timezone,currency FROM control.operations_settings()")
     return {
         **{
             k: row[k]
@@ -189,6 +190,12 @@ def read_settings(request: Request, db=Depends(identity)):
                 "notify_supervisor",
             )
         },
+        "permissions": {
+            "manage_enterprise": wide_approver(db, request.state.user),
+            "override_expired_od": request.state.user["role"] == "COMPANY_ADMIN" and rank(db, request.state.user) == 1,
+        },
+        "timezone": regional["timezone"],
+        "currency": regional["currency"],
         "labels": {**preset["labels"], **row["labels"]},
         "modules": {**dict.fromkeys(preset["modules"], True), **row["modules"]},
     }
@@ -288,9 +295,11 @@ def employee_hierarchy(uid: UUID, body: EmployeeHierarchy, request: Request, db=
     run(
         db,
         """UPDATE app.users SET hierarchy_level_id=:hierarchy_level_id,reporting_supervisor_id=:reporting_supervisor_id,
-        department_id=:department_id,require_attendance_photo=:require_attendance_photo,metadata=CAST(:metadata AS jsonb)
+        department_id=:department_id,require_attendance_photo=:require_attendance_photo,metadata=CAST(:metadata AS jsonb),
+        phone=CASE WHEN :phone_set THEN :phone ELSE phone END
         WHERE tenant_id=app.current_tenant() AND id=:id""",
         id=uid,
+        phone_set="phone" in body.model_fields_set,
         **values,
     )
     audit(db, request, "EMPLOYEE_HIERARCHY_UPDATED", uid)
@@ -323,7 +332,7 @@ def rosters(request: Request, db=Depends(identity)):
     return {
         "data": many(
             db,
-            """SELECT id,user_id,starts_on,ends_on,cycle_days,shift_ids,version FROM app.rosters
+            """SELECT id,user_id,starts_on,ends_on,cycle_days,shift_ids,version,active FROM app.rosters
         WHERE tenant_id=app.current_tenant() AND (:admin OR user_id=:uid) ORDER BY starts_on DESC LIMIT 100""",
             admin=request.state.user["role"] == "COMPANY_ADMIN",
             uid=request.state.user["id"],
@@ -467,8 +476,9 @@ def expenses(request: Request, db=Depends(identity)):
     return {
         "data": many(
             db,
-            """SELECT * FROM app.expenses WHERE tenant_id=app.current_tenant() AND (:wide OR user_id=:uid OR supervisor_id=:uid)
-        ORDER BY expense_date DESC,id LIMIT 100""",
+            """SELECT e.*,u.display_name FROM app.expenses e JOIN app.users u ON u.tenant_id=e.tenant_id AND u.id=e.user_id
+        WHERE e.tenant_id=app.current_tenant() AND (:wide OR e.user_id=:uid OR e.supervisor_id=:uid)
+        ORDER BY e.expense_date DESC,e.id LIMIT 100""",
             wide=wide_approver(db, request.state.user),
             uid=request.state.user["id"],
         )
@@ -508,8 +518,9 @@ def overduties(request: Request, db=Depends(identity)):
     return {
         "data": many(
             db,
-            """SELECT * FROM app.overduty_requests WHERE tenant_id=app.current_tenant() AND (:wide OR user_id=:uid OR supervisor_id=:uid)
-        ORDER BY duty_date DESC,id LIMIT 100""",
+            """SELECT e.*,u.display_name FROM app.overduty_requests e JOIN app.users u ON u.tenant_id=e.tenant_id AND u.id=e.user_id
+        WHERE e.tenant_id=app.current_tenant() AND (:wide OR e.user_id=:uid OR e.supervisor_id=:uid)
+        ORDER BY e.duty_date DESC,e.id LIMIT 100""",
             wide=wide_approver(db, request.state.user),
             uid=request.state.user["id"],
         )
@@ -955,3 +966,27 @@ def rotation(body: Rotation, request: Request, db=Depends(admin)):
         request,
         db,
     )
+
+
+@router.get("/work-sites")
+def work_sites(request: Request, limit: int = Query(1000, ge=1, le=1000), db=Depends(identity)):
+    return {
+        "data": many(
+            db,
+            """SELECT s.id,s.name,s.address FROM app.sites s WHERE s.tenant_id=app.current_tenant()
+        AND (:admin OR EXISTS(SELECT 1 FROM app.tickets t WHERE t.tenant_id=s.tenant_id AND t.site_id=s.id AND t.assigned_to=:uid)
+        OR EXISTS(SELECT 1 FROM app.leads l WHERE l.tenant_id=s.tenant_id AND l.site_id=s.id AND l.assigned_to=:uid))
+        ORDER BY s.name,s.id LIMIT :limit""",
+            admin=request.state.user["role"] == "COMPANY_ADMIN",
+            uid=request.state.user["id"],
+            limit=limit,
+        )
+    }
+
+
+@router.get("/metadata/{entity}/{eid}")
+def read_metadata(entity: str, eid: UUID, db=Depends(admin)):
+    if entity not in {"users", "tickets", "leads", "customers", "sites", "assets"}:
+        fail(404, "NOT_FOUND")
+    row = item(db, entity, eid)
+    return {"values": row["metadata"], "version": row["version"]}

@@ -83,7 +83,7 @@ def roles():
         conn.execute("GRANT SELECT,INSERT ON app.event_logs TO crm_api,crm_control,crm_operations")
         conn.execute("REVOKE ALL ON app.enterprise_settings FROM crm_api")
         conn.execute(
-            "GRANT UPDATE(hierarchy_level_id,reporting_supervisor_id,department_id,require_attendance_photo,metadata) ON app.users TO crm_operations"
+            "GRANT UPDATE(hierarchy_level_id,reporting_supervisor_id,department_id,require_attendance_photo,metadata,phone) ON app.users TO crm_operations"
         )
         conn.execute(
             "GRANT UPDATE(metadata) ON app.tickets,app.leads,app.customers,app.sites,app.assets TO crm_operations"

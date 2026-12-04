@@ -1,3 +1,4 @@
+import { MetadataEditor } from "../enterprise/Metadata";
 import { useEffect, useState } from "react";
 import { Field } from "../components/Field";
 import { CustomerFields } from "./Tickets";
@@ -289,6 +290,24 @@ export function Leads({ profile, run, locate }: any) {
             </article>
           ))}
         </section>
+      )}
+      {selected && (
+        <MetadataEditor
+          entity="leads"
+          id={selected.id}
+          run={run}
+          onSaved={refresh}
+        />
+      )}
+      {selected?.customer_id && (
+        <MetadataEditor
+          entity="customers"
+          id={selected.customer_id}
+          run={run}
+        />
+      )}
+      {selected?.site_id && (
+        <MetadataEditor entity="sites" id={selected.site_id} run={run} />
       )}
     </>
   );

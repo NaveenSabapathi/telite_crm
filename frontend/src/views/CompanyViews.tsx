@@ -1,3 +1,5 @@
+import { Organization } from "../enterprise/Organization";
+import { useEnterprise } from "../enterprise/shared";
 import { Field } from "../components/Field";
 import { call } from "../api";
 export function CompanyViews({
@@ -14,6 +16,7 @@ export function CompanyViews({
   inviteEmployee,
   audit,
 }: any) {
+  const enterprise = useEnterprise();
   return (
     <>
       {" "}
@@ -229,12 +232,19 @@ export function CompanyViews({
             <div className="empty">
               <h3>Welcome, {profile?.user.display_name}</h3>
               <p>
-                Your account is active. Open the operations workspace to view your enabled work modules.
+                Your account is active. Open the operations workspace to view
+                your enabled work modules.
               </p>
             </div>
           )}
         </section>
       )}
+      {page === "employees" &&
+        mode === "tenant" &&
+        profile &&
+        enterprise.config?.permissions?.manage_enterprise && (
+          <Organization profile={profile} run={work} onChanged={() => load()} />
+        )}
       {page === "invite" && (
         <form className="panel form-panel narrow" onSubmit={inviteEmployee}>
           <h2>Employee invitation</h2>

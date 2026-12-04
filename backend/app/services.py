@@ -8,7 +8,7 @@ from .config import settings
 from .db import engine, tenant_db, control_db, one, run
 from .security import claims, now, fail, digest, encrypt, secret_token
 
-USER_FIELDS = "id,email,display_name,role,work_mode,active,branch_id,shift_id,version,must_reset_password,hierarchy_level_id,reporting_supervisor_id,department_id,require_attendance_photo,metadata"
+USER_FIELDS = "id,phone,email,display_name,role,work_mode,active,branch_id,shift_id,version,must_reset_password,hierarchy_level_id,reporting_supervisor_id,department_id,require_attendance_photo,metadata"
 TENANT_FIELDS = "id,name,slug,status,timezone,currency,max_active_employees,storage_quota_bytes,storage_used_bytes,valid_until,version,created_at"
 
 

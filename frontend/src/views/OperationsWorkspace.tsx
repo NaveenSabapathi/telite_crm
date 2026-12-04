@@ -1,4 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
+import { ReportsCenter, EventLogs } from "../enterprise/Reports";
+import { Expenses, OverDuty, TeamApprovals } from "../enterprise/Requests";
+import { IndustrySettings, WhatsAppSettings } from "../enterprise/Settings";
+import { HelpDirectory, IssueReporter } from "../enterprise/Support";
+import { useEnterprise } from "../enterprise/shared";
 import { Attendance } from "../features/Attendance";
 import { Tickets } from "../features/Tickets";
 import { Leads } from "../features/Leads";
@@ -18,7 +23,10 @@ export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
     [alerts, setAlerts] = useState<any[]>([]),
     [shift, setShift] = useState<any>(null);
   const { locate, modal, message } = useLocation();
+  const { config, error: configError } = useEnterprise();
+  const operationsCount = useRef(0);
   async function run(fn: () => Promise<void>) {
+    operationsCount.current++;
     setBusy(true);
     setError("");
     try {
@@ -28,7 +36,8 @@ export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      operationsCount.current--;
+      setBusy(operationsCount.current > 0);
     }
   }
   useEffect(() => {
@@ -38,28 +47,49 @@ export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
         setShift(await get("/attendance/status"));
     });
   }, [tab]);
-  const tabs = desktop
-    ? [
-        ...(admin ? ["Dashboard", "Employees", "Setup"] : []),
-        "Attendance",
-        "Service Tickets",
-        ...(admin ? ["Leads (CRM)"] : []),
-        "Profile",
-      ]
-    : ["Attendance", "Service Tickets", "Leads (CRM)", "Profile"];
+  const ticketLabel =
+    config?.labels.ticket && config.labels.ticket !== "Ticket"
+      ? config.labels.ticket + "s"
+      : "Service Tickets";
+  const canManage = config?.permissions?.manage_enterprise === true;
+  const tabs = [
+    ...(admin ? ["Dashboard", "Employees", "Setup", "Reports Center"] : []),
+    "Attendance",
+    "Service Tickets",
+    ...(["COMPANY_ADMIN", "SALES"].includes(profile.user.role)
+      ? ["Leads (CRM)"]
+      : []),
+    "Expenses",
+    "Over-Duty",
+    "Team Approvals",
+    ...(canManage
+      ? ["Industry Settings", "WhatsApp Reports", "Event Logs"]
+      : []),
+    "Help & Directory",
+    "Profile",
+  ];
+  const visibleTabs = tabs
+    .filter(
+      (t) =>
+        t !== "Service Tickets" ||
+        (config?.modules.tickets !== false &&
+          config?.modules.biomedical_tickets !== false &&
+          config?.modules.machine_breakdown !== false),
+    )
+    .filter((t) => t !== "Leads (CRM)" || config?.modules.sales_crm !== false);
   const nav = (
     <nav
       aria-label={desktop ? "Company navigation" : "Employee navigation"}
       className={desktop ? "" : "bottom-nav"}
     >
-      {tabs.map((t) => (
+      {visibleTabs.map((t) => (
         <button
           key={t}
           aria-current={tab === t ? "page" : undefined}
           className={tab === t ? "nav active" : "nav"}
           onClick={() => (t === "Employees" ? onAdmin() : setTab(t))}
         >
-          {t}
+          {t === "Service Tickets" ? ticketLabel : t}
         </button>
       ))}
     </nav>
@@ -89,20 +119,22 @@ export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
             <b>{profile.user.display_name}</b>
             <p>
               {shift
-                ? `${shift.work_mode} · ${shift.open ? "Punched in" : "Not punched in"} · ${new Date(shift.scheduled_start).toLocaleTimeString()}`
+                ? `${shift.work_mode} · ${shift.open ? "Punched in" : "Not punched in"} · ${new Date(shift.scheduled_start).toLocaleTimeString(undefined, { timeZone: config?.timezone })}`
                 : "Work workspace"}
             </p>
             <small>{message}</small>
           </div>
         </header>
-        {error && (
+        {(error || configError) && (
           <div role="alert" className="error">
-            {error}
+            {error || configError}
           </div>
         )}
         {busy && <p role="status">Working…</p>}
         <fieldset disabled={busy} className="workflow-body">
-          {tab === "Dashboard" && admin && <Dashboard {...{ profile, run }} />}
+          {tab === "Dashboard" && admin && (
+            <Dashboard {...{ profile, run }} onNavigate={setTab} />
+          )}
           {tab === "Setup" && admin && <Setup {...{ run }} />}
           {tab === "Attendance" &&
             (profile.features.attendance_gps ? (
@@ -126,6 +158,18 @@ export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
             ) : (
               <p>CRM is unavailable for this role or company.</p>
             ))}
+          {tab === "Reports Center" && admin && <ReportsCenter run={run} />}
+          {tab === "Expenses" && <Expenses {...{ profile, run }} />}
+          {tab === "Over-Duty" && <OverDuty {...{ profile, run }} />}
+          {tab === "Team Approvals" && <TeamApprovals {...{ profile, run }} />}
+          {tab === "Industry Settings" && canManage && (
+            <IndustrySettings run={run} />
+          )}
+          {tab === "WhatsApp Reports" && canManage && (
+            <WhatsAppSettings run={run} />
+          )}
+          {tab === "Event Logs" && canManage && <EventLogs run={run} />}
+          {tab === "Help & Directory" && <HelpDirectory run={run} />}
           {tab === "Profile" && (
             <>
               <section className="panel form-panel">
@@ -200,6 +244,10 @@ export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
       </main>
       {!desktop && nav}
       {modal}
+      <IssueReporter
+        profile={profile}
+        route={"/workspace/" + tab.toLowerCase().replace(/[^a-z0-9]+/g, "-")}
+      />
     </div>
   );
 }

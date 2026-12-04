@@ -1,20 +1,28 @@
 import { useEffect, useState } from "react";
+import { useTerm } from "../enterprise/shared";
+import { MetadataEditor } from "../enterprise/Metadata";
 import { Field } from "../components/Field";
 import { Signature, imageData } from "../components/Signature";
 import { get, post, form } from "./client";
 export function CustomerFields() {
+  const customer = useTerm("customer", "Customer"),
+    site = useTerm("site", "Site");
   return (
     <>
-      <Field label="Customer name" name="customer_name" required />
+      <Field label={customer + " name"} name="customer_name" required />
       <Field
-        label="Customer phone"
+        label={customer + " phone"}
         name="customer_phone"
         minLength={5}
         required
       />
-      <Field label="Site address" name="address" required />
       <Field
-        label="Site latitude"
+        label={(site === "Service Location" ? "Site" : site) + " address"}
+        name="address"
+        required
+      />
+      <Field
+        label={(site === "Service Location" ? "Site" : site) + " latitude"}
         name="site_lat"
         type="number"
         step="any"
@@ -23,7 +31,7 @@ export function CustomerFields() {
         required
       />
       <Field
-        label="Site longitude"
+        label={(site === "Service Location" ? "Site" : site) + " longitude"}
         name="site_lng"
         type="number"
         step="any"
@@ -43,6 +51,7 @@ const next: Record<string, string[]> = {
   WAITING_APPROVAL: ["IN_PROGRESS"],
 };
 export function Tickets({ profile, run, locate }: any) {
+  const ticketTerm = useTerm("ticket", "Ticket");
   const [rows, setRows] = useState<any[]>([]),
     [selected, setSelected] = useState<any>(null),
     [engineers, setEngineers] = useState<any[]>([]),
@@ -66,7 +75,9 @@ export function Tickets({ profile, run, locate }: any) {
   return (
     <>
       <section className="panel form-panel">
-        <h2>Service tickets</h2>
+        <h2>
+          {ticketTerm === "Ticket" ? "Service tickets" : ticketTerm + "s"}
+        </h2>
         {manager && (
           <button onClick={() => setCreating(!creating)}>
             {creating ? "Close intake" : "Create ticket"}
@@ -442,6 +453,27 @@ export function Tickets({ profile, run, locate }: any) {
             </article>
           ))}
         </section>
+      )}
+      {selected && (
+        <MetadataEditor
+          entity="tickets"
+          id={selected.id}
+          run={run}
+          onSaved={refresh}
+        />
+      )}
+      {selected?.customer_id && (
+        <MetadataEditor
+          entity="customers"
+          id={selected.customer_id}
+          run={run}
+        />
+      )}
+      {selected?.site_id && (
+        <MetadataEditor entity="sites" id={selected.site_id} run={run} />
+      )}
+      {selected?.asset_id && (
+        <MetadataEditor entity="assets" id={selected.asset_id} run={run} />
       )}
     </>
   );

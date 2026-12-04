@@ -75,8 +75,8 @@ def create_app(platform=False):
 
         app.include_router(auth)
         app.include_router(tenant)
-        from . import workforce, service_tickets, crm, reporting, privacy, enterprise, enterprise_reports
+        from . import workforce, service_tickets, crm, reporting, privacy, enterprise, enterprise_reports, map_search
 
-        for module in (workforce, service_tickets, crm, reporting, privacy, enterprise, enterprise_reports):
+        for module in (workforce, service_tickets, crm, reporting, privacy, enterprise, enterprise_reports, map_search):
             app.include_router(module.router)
     return app
