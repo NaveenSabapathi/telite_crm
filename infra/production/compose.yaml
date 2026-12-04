@@ -7,6 +7,7 @@ x-common: &common
   COOKIE_SECURE: "true"
   FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:?Required}
   SMTP_HOST: ${SMTP_HOST:?Required}
+  META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v25.0}
   SMTP_PORT: ${SMTP_PORT:-587}
   SMTP_STARTTLS: "true"
   SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS:?Required}
@@ -90,6 +91,7 @@ services:
       DATABASE_URL: postgresql+psycopg://crm_mail:${MAIL_DB_PASSWORD}@db:5432/telite
       MAIL_DATABASE_URL: postgresql+psycopg://crm_mail:${MAIL_DB_PASSWORD}@db:5432/telite
       OPERATIONS_DATABASE_URL: postgresql+psycopg://crm_operations:${OPERATIONS_DB_PASSWORD}@db:5432/telite
+      FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     command: [python, -m, app.mail_worker]

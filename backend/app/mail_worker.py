@@ -117,6 +117,9 @@ if __name__ == "__main__":
             from .operations_worker import tick_operations
 
             tick_operations(mail_engine, engine("operations"))
+            from .enterprise_worker import tick_enterprise
+
+            tick_enterprise(mail_engine, engine("operations"))
         if args.once:
             break
         time.sleep(10)

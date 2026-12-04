@@ -71,6 +71,26 @@ def roles():
             "GRANT SELECT,INSERT ON app.location_events,app.travel_segments,app.ticket_events,app.lead_activities,app.media,app.ticket_media,app.customer_acceptances,app.audit_logs TO crm_operations"
         )
         conn.execute("GRANT INSERT ON app.outbox TO crm_operations")
+        conn.execute("GRANT SELECT ON app.hierarchy_levels TO crm_api,crm_control")
+        conn.execute("GRANT SELECT(tenant_id,industry) ON app.enterprise_settings TO crm_control")
+        conn.execute("GRANT SELECT ON app.support_issues TO crm_control")
+        conn.execute("GRANT UPDATE(industry) ON app.enterprise_settings TO crm_control")
+        conn.execute("GRANT EXECUTE ON FUNCTION app.validate_reporting_chain() TO crm_api,crm_control,crm_operations")
+        conn.execute(
+            "GRANT SELECT,INSERT,UPDATE ON app.hierarchy_levels,app.departments,app.enterprise_settings,app.rosters,app.expenses,app.overduty_requests,app.support_issues,app.enterprise_jobs TO crm_operations"
+        )
+        conn.execute("GRANT SELECT,INSERT ON app.direct_messages TO crm_operations")
+        conn.execute("GRANT SELECT,INSERT ON app.event_logs TO crm_api,crm_control,crm_operations")
+        conn.execute("REVOKE ALL ON app.enterprise_settings FROM crm_api")
+        conn.execute(
+            "GRANT UPDATE(hierarchy_level_id,reporting_supervisor_id,department_id,require_attendance_photo,metadata) ON app.users TO crm_operations"
+        )
+        conn.execute(
+            "GRANT UPDATE(metadata) ON app.tickets,app.leads,app.customers,app.sites,app.assets TO crm_operations"
+        )
+        conn.execute("GRANT SELECT ON app.shift_assignments TO crm_operations")
+        conn.execute("GRANT EXECUTE ON FUNCTION control.lock_tenant() TO crm_operations")
+
     print("Runtime roles provisioned; Phase 2 and operations privileges remain separate.")
 
 

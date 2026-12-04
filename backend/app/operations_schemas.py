@@ -22,11 +22,13 @@ class Location(Strict):
 
 
 class Punch(Strict):
+    selfie_media_id: UUID | None = None
     location: Location
     work_mode: Literal["OFFICE", "FIELD"]
 
 
 class Checkout(Strict):
+    selfie_media_id: UUID | None = None
     location: Location
 
 

@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     allowed_hosts: str = "localhost,127.0.0.1,testserver"
     access_token_ttl_seconds: int = 600
     refresh_token_ttl_seconds: int = 1209600
+    fcm_service_account_file: str = ""
+    meta_graph_version: str = "v25.0"
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""

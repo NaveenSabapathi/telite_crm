@@ -80,9 +80,10 @@ def notifications(request: Request, db=Depends(identity)):
         "data": many(
             db,
             """SELECT n.id,n.kind,n.title,n.body,n.created_at,n.read_at FROM app.notifications n
-        WHERE n.tenant_id=app.current_tenant() AND n.user_id=:uid AND EXISTS(
+        WHERE n.tenant_id=app.current_tenant() AND n.user_id=:uid AND (
+          (n.kind NOT LIKE 'LEAD%' AND n.kind NOT LIKE 'TICKET%' AND n.kind NOT LIKE 'SHIFT%' AND n.kind NOT LIKE 'MISSED%' AND n.kind NOT LIKE 'TEAM_MISSED%' AND n.kind NOT LIKE 'LEAVE%') OR EXISTS(
           SELECT 1 FROM control.tenant_features f WHERE f.tenant_id=n.tenant_id AND f.enabled AND f.feature=
-          CASE WHEN n.kind LIKE 'LEAD%' THEN 'sales_crm' WHEN n.kind LIKE 'TICKET%' THEN 'field_service_tickets' ELSE 'attendance_gps' END)
+          CASE WHEN n.kind LIKE 'LEAD%' THEN 'sales_crm' WHEN n.kind LIKE 'TICKET%' THEN 'field_service_tickets' ELSE 'attendance_gps' END))
         ORDER BY n.created_at DESC LIMIT 100""",
             uid=request.state.user["id"],
         )

@@ -8,7 +8,7 @@ from .config import settings
 from .db import engine, tenant_db, control_db, one, run
 from .security import claims, now, fail, digest, encrypt, secret_token
 
-USER_FIELDS = "id,email,display_name,role,work_mode,active,branch_id,shift_id,version,must_reset_password"
+USER_FIELDS = "id,email,display_name,role,work_mode,active,branch_id,shift_id,version,must_reset_password,hierarchy_level_id,reporting_supervisor_id,department_id,require_attendance_photo,metadata"
 TENANT_FIELDS = "id,name,slug,status,timezone,currency,max_active_employees,storage_quota_bytes,storage_used_bytes,valid_until,version,created_at"
 
 
@@ -97,6 +97,21 @@ def audit(db, request, action, entity_id=None, changes=None):
         action=action,
         eid=entity_id,
         rid=request.state.request_id,
+    )
+
+    run(
+        db,
+        """INSERT INTO app.event_logs(tenant_id,actor_id,action,entity_type,entity_id,ip_address,device_metadata,details)
+        VALUES(app.current_tenant(),:actor,:action,:entity_type,:eid,:ip,CAST(:device AS jsonb),CAST(:details AS jsonb))""",
+        actor=request.state.user["id"],
+        action=action,
+        entity_type=action.split("_")[0].lower(),
+        eid=entity_id,
+        ip=request.client.host if request.client else None,
+        device=json.dumps(
+            {"user_agent": request.headers.get("user-agent", "")[:500], "request_id": str(request.state.request_id)}
+        ),
+        details=json.dumps(changes or {}),
     )
 
 
