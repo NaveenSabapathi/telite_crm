@@ -58,7 +58,7 @@ class Branch(Strict):
     address: str = Field(min_length=1, max_length=1000)
     lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
     lng: float = Field(ge=-180, le=180, allow_inf_nan=False)
-    radius_m: int = Field(default=150, ge=25, le=5000)
+    radius_m: int = Field(default=150, ge=50, le=2000)
 
 
 class Shift(Strict):
@@ -108,6 +108,9 @@ class FeatureMap(Strict):
 
 
 class CreateTenant(Strict):
+    industry: Literal["hardware_service", "textiles", "hardware_manufacturing", "construction", "healthcare"] = (
+        "hardware_service"
+    )
     name: str = Field(min_length=1, max_length=150)
     slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
     timezone: str = "Asia/Kolkata"

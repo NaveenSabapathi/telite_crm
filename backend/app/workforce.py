@@ -10,6 +10,7 @@ from .operations import guard, ADMIN, record, version, public, command, schedule
 from .db import one, many, run
 from .security import now, fail
 from .services import audit
+from .enterprise import attendance_photo, supervisor, wide_approver
 
 router = APIRouter(prefix="/api/v1", tags=["Workforce"])
 admin = guard(roles=ADMIN)
@@ -139,6 +140,8 @@ def status(request: Request, db=Depends(attendance)):
         "scheduled_start": start,
         "scheduled_end": end,
         "grace_minutes": shift["grace_minutes"],
+        "scheduled_workday": day.isoweekday() in shift["weekdays"],
+        "require_attendance_photo": request.state.user["require_attendance_photo"],
         "work_mode": request.state.user["work_mode"],
         "branch": branch["name"],
     }
@@ -168,6 +171,7 @@ def punch_in(body: Punch, request: Request, db=Depends(attendance)):
             end=end,
         ):
             fail(409, "APPROVED_LEAVE_CONFLICT")
+        attendance_photo(db, request, body.selfie_media_id, "ATTENDANCE_IN")
         lid = location(db, request, body.location, "PUNCH_IN", branch if body.work_mode == "OFFICE" else None)
         late = (
             max(0, int((now() - start).total_seconds() // 60))
@@ -190,7 +194,21 @@ def punch_in(body: Punch, request: Request, db=Depends(attendance)):
             branch=json.dumps({k: float(branch[k]) for k in ("lat", "lng", "radius_m")}),
             breaks=shift["break_minutes"],
         )
-        audit(db, request, "ATTENDANCE_PUNCH_IN", row["id"])
+        if body.selfie_media_id:
+            run(
+                db,
+                "UPDATE app.attendance SET selfie_media_id=:mid WHERE tenant_id=app.current_tenant() AND id=:id",
+                mid=body.selfie_media_id,
+                id=row["id"],
+            )
+            row = record(db, "attendance", row["id"])
+        audit(
+            db,
+            request,
+            "ATTENDANCE_PUNCH_IN",
+            row["id"],
+            {"photo_id": str(body.selfie_media_id) if body.selfie_media_id else None, "location_id": str(lid)},
+        )
         return {**public(row), "arrival_status": "LATE" if late else "ON_TIME"}
 
     return command(db, request, body, action)
@@ -208,6 +226,7 @@ def punch_out(aid: UUID, body: Checkout, request: Request, db=Depends(attendance
             fail(409, "ALREADY_PUNCHED_OUT")
         if now() > row["scheduled_end"] + timedelta(hours=12):
             fail(409, "ATTENDANCE_REVIEW_REQUIRED")
+        attendance_photo(db, request, body.selfie_media_id, "ATTENDANCE_OUT")
         lid = location(
             db, request, body.location, "PUNCH_OUT", row["branch_snapshot"] if row["work_mode"] == "OFFICE" else None
         )
@@ -217,7 +236,20 @@ def punch_out(aid: UUID, body: Checkout, request: Request, db=Depends(attendance
             lid=lid,
             id=aid,
         )
-        audit(db, request, "ATTENDANCE_PUNCH_OUT", aid)
+        if body.selfie_media_id:
+            run(
+                db,
+                "UPDATE app.attendance SET out_selfie_media_id=:mid WHERE tenant_id=app.current_tenant() AND id=:id",
+                mid=body.selfie_media_id,
+                id=aid,
+            )
+        audit(
+            db,
+            request,
+            "ATTENDANCE_PUNCH_OUT",
+            aid,
+            {"photo_id": str(body.selfie_media_id) if body.selfie_media_id else None, "location_id": str(lid)},
+        )
         return public(record(db, "attendance", aid))
 
     return command(db, request, body, action)
@@ -231,7 +263,7 @@ def leaves(request: Request, db=Depends(attendance)):
             for r in many(
                 db,
                 """SELECT l.*,u.display_name FROM app.leave_requests l JOIN app.users u ON u.tenant_id=l.tenant_id AND u.id=l.user_id
-        WHERE l.tenant_id=app.current_tenant() AND (:admin OR l.user_id=:uid) ORDER BY l.created_at DESC LIMIT 100""",
+        WHERE l.tenant_id=app.current_tenant() AND (:admin OR l.user_id=:uid OR l.supervisor_id=:uid) ORDER BY l.created_at DESC LIMIT 100""",
                 admin=request.state.user["role"] == "COMPANY_ADMIN",
                 uid=request.state.user["id"],
             )
@@ -249,17 +281,29 @@ def leave(body: Leave, request: Request, db=Depends(attendance)):
             uid=request.state.user["id"],
             **body.model_dump(),
         )
+        sid = request.state.user["reporting_supervisor_id"]
+        if not sid and request.state.user["role"] != "COMPANY_ADMIN":
+            sid = supervisor(db, request.state.user)
+        run(
+            db,
+            "UPDATE app.leave_requests SET supervisor_id=:sid WHERE tenant_id=app.current_tenant() AND id=:id",
+            sid=sid,
+            id=row["id"],
+        )
+        notify(db, sid, "LEAVE_APPROVAL_REQUIRED", row["id"], f"leave:{row['id']}")
         audit(db, request, "LEAVE_REQUESTED", row["id"])
-        return public(row)
+        return public(record(db, "leave_requests", row["id"]))
 
     return command(db, request, body, action)
 
 
 @router.post("/leave-requests/{lid}/decision")
-def decision(lid: UUID, body: Decision, request: Request, db=Depends(guard("attendance_gps", ADMIN))):
+def decision(lid: UUID, body: Decision, request: Request, db=Depends(attendance)):
     row = record(db, "leave_requests", lid, True)
     if row["user_id"] == request.state.user["id"]:
         fail(403, "SELF_APPROVAL_FORBIDDEN")
+    if row["supervisor_id"] != request.state.user["id"] and not wide_approver(db, request.state.user):
+        fail(404, "NOT_FOUND")
 
     def action():
         version(row, request)

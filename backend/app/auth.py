@@ -4,7 +4,7 @@ from sqlalchemy import text
 from .db import tenant_db, engine, one, run
 from .schemas import Login, Refresh, Forgot, Reset
 from .security import now, fail, digest, password_ok, PH, parse_secret, web_guard
-from .services import rate, tenant_active, queue_password, issue_session, session_response
+from .services import rate, tenant_active, queue_password, issue_session, session_response, audit
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Tenant authentication"])
 
@@ -28,6 +28,8 @@ def login(body: Login, request: Request, response: Response):
             fail()
         tenant_active(db)
         result, refresh = issue_session(db, user, tid, client=body.client_type)
+        request.state.user = user
+        audit(db, request, "LOGIN", user["id"])
     return session_response(response, result, refresh, native=body.client_type == "native")
 
 

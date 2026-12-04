@@ -321,7 +321,7 @@ def test_all_business_tables_have_force_rls(system):
                 "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='app' AND c.relkind='r'"
             )
         ).all()
-        assert len(rows) == 49
+        assert len(rows) == 59  # 49 original tables + 10 tenant-scoped enterprise tables
         assert all(r.relrowsecurity and r.relforcerowsecurity for r in rows)
 
 
