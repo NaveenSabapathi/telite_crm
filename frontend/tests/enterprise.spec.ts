@@ -342,9 +342,20 @@ test("required selfie can be cancelled and both punches capture a camera photo",
     await page
       .getByRole("button", { name: "Use this selfie", exact: true })
       .click();
+    const submitted = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response
+          .url()
+          .endsWith(label === "Punch in" ? "/punch-in" : "/punch-out"),
+    );
     await page
       .getByRole("button", { name: "Agree and continue", exact: true })
       .click();
+    const response = await submitted;
+    expect(response.status(), await response.text()).toBe(
+      label === "Punch in" ? 201 : 200,
+    );
     await expect(
       page.getByRole("button", {
         name: label === "Punch in" ? "Punch out" : "Punch in",
