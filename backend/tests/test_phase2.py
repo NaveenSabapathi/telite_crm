@@ -142,12 +142,15 @@ def test_platform_audience_mfa_and_replay(system):
     )
     import pyotp
 
+    with system["owner"].connect() as db:
+        accepted_step = db.execute(text("SELECT last_totp_step FROM control.platform_admins")).scalar_one()
+    totp = pyotp.TOTP(system["otp"])
     r = system["platform"].post(
         "/api/v1/platform/auth/login",
         json={
             "email": "platform@example.com",
             "password": "Platform-Test-Password-42",
-            "otp": pyotp.TOTP(system["otp"]).now(),
+            "otp": totp.at(accepted_step * totp.interval),
         },
     )
     assert r.status_code == 401  # exact previously accepted time step cannot replay

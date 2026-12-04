@@ -6,6 +6,7 @@ from datetime import date, datetime, time, timezone, timedelta
 from uuid import UUID, uuid4
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -195,6 +196,92 @@ def test_selfie_required_secure_upload_both_punches_and_replay(system):
     assert get(api, auth, f"/workforce/media/{mid}").headers["content-type"] == "image/jpeg"
     _, foreign = create_tenant(system, "beta-company")
     assert get(api, foreign, f"/workforce/media/{mid}").status_code == 404
+
+
+def test_selfie_and_attendance_committed_before_response(system):
+    tid, auth = create_tenant(system)
+    api = system["api"]
+    always_shift(system, tid)
+    uid, worker = staff(system, auth, tid)
+    assert assign(api, auth, uid, org(api, auth)[5], photo=True).status_code == 200
+    consent(api, worker)
+    observed = []
+
+    async def observe_response(scope, receive, send):
+        status = None
+        body = bytearray()
+
+        async def inspect(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            if message["type"] == "http.response.body":
+                body.extend(message.get("body", b""))
+                if not message.get("more_body", False) and status in (200, 201):
+                    result = json.loads(body)
+                    table = "media" if scope["path"].endswith("/media") else "attendance"
+                    # Observe at the wire boundary, before request-scoped cleanup.
+                    # TestClient alone waits for cleanup and hides this race.
+                    with tenant_db(tid, "operations") as db:
+                        row = one(
+                            db,
+                            f"SELECT * FROM app.{table} WHERE tenant_id=app.current_tenant() AND id=:id",
+                            id=result["id"],
+                        )
+                        assert row is not None, f"{table} success sent before commit"
+                        if scope["path"].endswith("/punch-out"):
+                            assert row["punch_out"] is not None
+                    observed.append(scope["path"])
+            await send(message)
+
+        await api.app(scope, receive, inspect)
+
+    with TestClient(observe_response) as client:
+        photo = post(
+            client,
+            worker,
+            "/workforce/media",
+            {
+                "purpose": "ATTENDANCE_IN",
+                "image_base64": image(),
+                "captured_at": now().isoformat(),
+            },
+        )
+        assert photo.status_code == 201, photo.text
+        punch = post(
+            client,
+            worker,
+            "/attendance/punch-in",
+            {
+                "location": fix(),
+                "work_mode": "FIELD",
+                "selfie_media_id": photo.json()["id"],
+            },
+        )
+        assert punch.status_code == 201, punch.text
+        photo = post(
+            client,
+            worker,
+            "/workforce/media",
+            {
+                "purpose": "ATTENDANCE_OUT",
+                "image_base64": image(),
+                "captured_at": now().isoformat(),
+            },
+        )
+        assert photo.status_code == 201, photo.text
+        checkout = post(
+            client,
+            worker,
+            f"/attendance/{punch.json()['id']}/punch-out",
+            {
+                "location": fix(),
+                "selfie_media_id": photo.json()["id"],
+            },
+            punch.json()["version"],
+        )
+        assert checkout.status_code == 200, checkout.text
+    assert len(observed) == 4
 
 
 def test_invalid_and_stale_selfies_rejected(system):

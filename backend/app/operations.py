@@ -49,7 +49,9 @@ def require_feature(db, name):
 
 
 def guard(name=None, roles=()):
-    def dependency(request: Request, db=Depends(operations_identity)):
+    # Commands must commit before their success response reaches the client.
+    # Otherwise a subsequent command can miss newly uploaded evidence.
+    def dependency(request: Request, db=Depends(operations_identity, scope="function")):
         if roles and request.state.user["role"] not in roles:
             fail(403, "ROLE_FORBIDDEN")
         if name:

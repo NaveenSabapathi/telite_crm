@@ -69,17 +69,17 @@ test("mobile attendance disclosure, geolocation, assigned ticket closure and pro
       page.getByRole("heading", { name: "#1 · " + status, exact: true }),
     ).toBeVisible();
   }
-  await page
-    .getByLabel("Completion photo", { exact: true })
-    .setInputFiles({
-      name: "after.png",
-      mimeType: "image/png",
-      buffer: Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKUlEQVR4nO3NMQEAAAjDMMC/52ECvlRA00nqs3m9AwAAAAAAAAAAgMMWx/EDPS4YA2MAAAAASUVORK5CYII=",
-        "base64",
-      ),
-    });
-  await expect(page.getByText("Completion photo ready", { exact: true })).toBeVisible();
+  await page.getByLabel("Completion photo", { exact: true }).setInputFiles({
+    name: "after.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKUlEQVR4nO3NMQEAAAjDMMC/52ECvlRA00nqs3m9AwAAAAAAAAAAgMMWx/EDPS4YA2MAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  });
+  await expect(
+    page.getByText("Completion photo ready", { exact: true }),
+  ).toBeVisible();
   const pad = page.getByLabel("Customer signature pad");
   await pad.scrollIntoViewIfNeeded();
   const box = (await pad.boundingBox())!;
@@ -138,10 +138,15 @@ test("company dashboard report downloads and sales conversion", async ({
   await page.getByLabel("Stage change reason").fill("Customer accepted offer");
   await page.getByLabel("Won value", { exact: true }).fill("12000");
   await page.getByRole("button", { name: "Update lead stage" }).click();
-  page.once("dialog", (d) => d.accept());
+  const converted = page.waitForEvent("dialog").then(async (dialog) => {
+    const message = dialog.message();
+    await dialog.accept();
+    return message;
+  });
   await page
     .getByRole("button", { name: "Convert won lead to service ticket" })
     .click();
+  expect(await converted).toBe("Installation ticket #2 is ready for dispatch.");
   await page
     .getByRole("button", { name: "Service Tickets", exact: true })
     .click();
