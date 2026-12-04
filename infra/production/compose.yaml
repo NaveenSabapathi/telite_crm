@@ -13,7 +13,7 @@ x-common: &common
   SMTP_STARTTLS: "true"
   SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS:?Required}
 x-runtime: &runtime
-  image: ghcr.io/naveensabapathi/telite_crm-backend:sha-${IMAGE_TAG:?Release SHA required}
+  image: ${CRM_IMAGE_PREFIX:-ghcr.io/naveensabapathi/telite_crm}-backend:sha-${IMAGE_TAG:?Release SHA required}
   restart: unless-stopped
   init: true
   security_opt: [no-new-privileges:true]
@@ -97,7 +97,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     command: [python, -m, app.mail_worker]
   web:
-    image: ghcr.io/naveensabapathi/telite_crm-web:sha-${IMAGE_TAG}
+    image: ${CRM_IMAGE_PREFIX:-ghcr.io/naveensabapathi/telite_crm}-web:sha-${IMAGE_TAG}
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
     ports: ["127.0.0.1:18080:8080"]

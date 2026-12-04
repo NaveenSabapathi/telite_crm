@@ -69,6 +69,10 @@ Expected packages:
 - `ghcr.io/naveensabapathi/telite_crm-backend`
 - `ghcr.io/naveensabapathi/telite_crm-web`
 
+Publishing uses the lowercase repository owner/name of the workflow, so `titankustoms/telite_crm` publishes `ghcr.io/titankustoms/telite_crm-backend` and `ghcr.io/titankustoms/telite_crm-web`. Its repository token cannot publish into another user's namespace.
+
+For a `titankustoms` installation, pass `--image-prefix ghcr.io/titankustoms/telite_crm` to the environment generator below. On an existing VPS, keep all credentials and add or update only `CRM_IMAGE_PREFIX='ghcr.io/titankustoms/telite_crm'` in `/etc/telite-crm/prod.env`, then install the updated Compose file. Do not regenerate the environment file. Confirm `docker compose --project-name telitecrm --env-file /etc/telite-crm/prod.env --env-file /opt/telite-crm/current.env -f /opt/telite-crm/compose.yaml config --images` shows the intended namespace before deploying. This command requires an existing `current.env`; for a first deployment use the tested release SHA as `IMAGE_TAG`. Existing installations without `CRM_IMAGE_PREFIX` retain the original `naveensabapathi` image namespace.
+
 For the simplest VPS pull setup, make both packages public in GitHub profile → Packages → package settings → visibility. Repository public visibility does not automatically make a new package public. If packages remain private, configure root's GHCR login on VPS with a read:packages credential; never use a GitHub password or place that token in app containers. Workflow publishing uses its own short-lived GITHUB_TOKEN with packages:write.
 
 ## 4. Install only the CRM deployment configuration
