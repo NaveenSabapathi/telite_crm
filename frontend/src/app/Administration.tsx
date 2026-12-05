@@ -1,3 +1,4 @@
+import { native } from "../native/runtime";
 import React, { useEffect, useState, FormEvent } from "react";
 import { call, login, logout, refresh, clearAccess, Mode } from "../api";
 import { OperationsWorkspace } from "../views/OperationsWorkspace";
@@ -47,7 +48,9 @@ const initialFlags = {
 };
 export default function Administration() {
   const [mode, setMode] = useState<Mode>(
-    localStorage.getItem("portalMode") === "tenant" ? "tenant" : "platform",
+    native || localStorage.getItem("portalMode") === "tenant"
+      ? "tenant"
+      : "platform",
   );
   const [signed, setSigned] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -359,6 +362,7 @@ export default function Administration() {
           <p>Sign in to your administration workspace.</p>
           <div className="tabs">
             <button
+              disabled={native}
               className={mode === "platform" ? "active" : "ghost"}
               onClick={() => {
                 clearAccess();
@@ -485,9 +489,12 @@ export default function Administration() {
           profile={profile}
           onAdmin={() => setPage("employees")}
           onLogout={async () => {
-            await logout(mode);
-            setSigned(false);
-            setProfile(null);
+            try {
+              await logout(mode);
+            } finally {
+              setSigned(false);
+              setProfile(null);
+            }
           }}
         />
       </EnterpriseProvider>

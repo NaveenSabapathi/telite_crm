@@ -627,3 +627,14 @@ summary {
     font-size: 28px;
   }
 }
+
+.privacy-links {
+  padding: 1rem;
+  text-align: center;
+  background: var(--surface, #fff);
+  color: #122f3a;
+}
+body {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}

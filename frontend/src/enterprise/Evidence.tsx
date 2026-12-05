@@ -1,3 +1,5 @@
+import { native, FrontCamera } from "../native/runtime";
+import { Capacitor } from "@capacitor/core";
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "./shared";
 import { imageData } from "../components/Signature";
@@ -16,6 +18,7 @@ export function ImageAttachment({
   const [image, setImage] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [cameraDisclosure, setCameraDisclosure] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   useEffect(
@@ -27,6 +30,86 @@ export function ImageAttachment({
   );
   return (
     <div className="attachment">
+      {native && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setCameraDisclosure(true)}
+        >
+          Take {label.toLowerCase()} photo
+        </button>
+      )}
+      {cameraDisclosure && (
+        <Dialog
+          title="Photo capture permission"
+          onClose={() => setCameraDisclosure(false)}
+        >
+          <p>
+            Telite CRM uses your camera to capture this work attachment. The
+            compressed photo will be uploaded to your company record when you
+            submit the form. It is not saved to your gallery. You can decline
+            and choose a file instead.
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              void (async () => {
+                setCameraDisclosure(false);
+                const current = ++generation.current;
+                setBusy(true);
+                onBusyChange?.(true);
+                setError("");
+                onChange(null);
+                try {
+                  const { Camera } = await import("@capacitor/camera");
+                  let permission = await Camera.checkPermissions();
+                  if (permission.camera !== "granted")
+                    permission = await Camera.requestPermissions({
+                      permissions: ["camera"],
+                    });
+                  if (permission.camera !== "granted")
+                    throw Error(
+                      "Camera permission declined. Choose an attachment or retry in Android settings.",
+                    );
+                  const result = await Camera.takePhoto({
+                    quality: 65,
+                    targetWidth: 640,
+                    targetHeight: 640,
+                    saveToGallery: false,
+                  });
+                  const uri =
+                    result.webPath ||
+                    (result.uri ? Capacitor.convertFileSrc(result.uri) : "");
+                  if (!uri)
+                    throw Error("Camera returned no photo. Please retry.");
+                  const blob = await (await fetch(uri)).blob();
+                  const image = await imageData(
+                    new File([blob], "attachment.jpg", { type: "image/jpeg" }),
+                  );
+                  if (generation.current === current) {
+                    setImage(image);
+                    onChange({ image, captured_at: new Date().toISOString() });
+                  }
+                } catch (e) {
+                  if (generation.current === current)
+                    setError((e as Error).message);
+                } finally {
+                  if (generation.current === current) {
+                    setBusy(false);
+                    onBusyChange?.(false);
+                  }
+                }
+              })()
+            }
+          >
+            Agree and take photo
+          </button>
+          <button type="button" onClick={() => setCameraDisclosure(false)}>
+            Not now
+          </button>
+        </Dialog>
+      )}
+
       <label className="field">
         <span>{label}</span>
         <input
@@ -105,6 +188,7 @@ export function useSelfie() {
     [error, setError] = useState("");
   const [starting, setStarting] = useState(false),
     [ready, setReady] = useState(false);
+  const nativeCapture = useRef(false);
   const stream = useRef<MediaStream | null>(null),
     video = useRef<HTMLVideoElement>(null),
     pending = useRef<{
@@ -129,7 +213,8 @@ export function useSelfie() {
   }
   useEffect(() => {
     const hide = () => {
-      if (document.hidden && pending.current) cancel();
+      if (document.hidden && pending.current && !nativeCapture.current)
+        cancel();
     };
     document.addEventListener("visibilitychange", hide);
     return () => {
@@ -166,6 +251,22 @@ export function useSelfie() {
     setReady(false);
     const token = ++generation.current;
     try {
+      if (native && Capacitor.isPluginAvailable("FrontCamera")) {
+        nativeCapture.current = true;
+        let result;
+        try {
+          result = await FrontCamera.capture();
+        } finally {
+          nativeCapture.current = false;
+        }
+        if (token !== generation.current) return;
+        setPhoto({
+          image: result.image,
+          captured_at: new Date().toISOString(),
+        });
+        setPhase("preview");
+        return;
+      }
       if (!navigator.mediaDevices?.getUserMedia)
         throw Error(
           "Camera access requires HTTPS and a supported browser. Contact your supervisor if unavailable.",

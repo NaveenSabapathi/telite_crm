@@ -3,7 +3,8 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Field } from "../components/Field";
 import { post } from "../features/client";
-import { dateTime, Empty } from "./shared";
+import { dateTime, Empty, Dialog } from "./shared";
+import { freshPosition } from "../native/runtime";
 export type Fence = { lat: number; lng: number; radius_m: number };
 const icon = L.divIcon({
   className: "map-pin",
@@ -33,6 +34,7 @@ export function GeofenceMap({
     circle = useRef<L.Circle | null>(null),
     current = useRef(value),
     change = useRef(onChange);
+  const [locationDisclosure, setLocationDisclosure] = useState(false);
   const [query, setQuery] = useState(""),
     [results, setResults] = useState<
       { label: string; lat: number; lng: number }[]
@@ -135,36 +137,54 @@ export function GeofenceMap({
           type="button"
           className="secondary"
           disabled={busy}
-          onClick={() => {
-            if (!navigator.geolocation) {
-              setError(
-                "This device does not support location. Enter coordinates or place the pin.",
-              );
-              return;
-            }
-            setBusy(true);
-            navigator.geolocation.getCurrentPosition(
-              (p) => {
-                onChange({
-                  ...value,
-                  lat: p.coords.latitude,
-                  lng: p.coords.longitude,
-                });
-                setBusy(false);
-              },
-              () => {
-                setBusy(false);
-                setError(
-                  "Location permission denied or unavailable. You can still place the pin manually.",
-                );
-              },
-              { maximumAge: 0, enableHighAccuracy: true, timeout: 15000 },
-            );
-          }}
+          onClick={() => setLocationDisclosure(true)}
         >
           Use current location
         </button>
       </div>
+      {locationDisclosure && (
+        <Dialog
+          title="Location for branch setup"
+          onClose={() => setLocationDisclosure(false)}
+        >
+          <p>
+            Telite CRM uses your current foreground location to place the branch
+            pin. The coordinates and geofence radius become company
+            configuration only when you save the branch. No background location
+            is collected. You can decline and enter coordinates or place the pin
+            manually.
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void (async () => {
+                setBusy(true);
+                setError("");
+                try {
+                  const position = await freshPosition();
+                  onChange({
+                    ...value,
+                    lat: position.coords.latitude,
+                    lng: position.coords.longitude,
+                  });
+                  setLocationDisclosure(false);
+                } catch (e) {
+                  setError((e as Error).message);
+                  setLocationDisclosure(false);
+                } finally {
+                  setBusy(false);
+                }
+              })()
+            }
+          >
+            Agree and locate branch
+          </button>
+          <button type="button" onClick={() => setLocationDisclosure(false)}>
+            Not now
+          </button>
+        </Dialog>
+      )}
       <small className="hint">
         Search sends the entered address to the configured geocoder. Use public
         addresses, without personal or confidential information.{" "}

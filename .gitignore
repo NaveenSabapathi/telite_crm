@@ -22,3 +22,8 @@ coverage.xml
 htmlcov/
 playwright-report/
 test-results/
+
+.gradle/
+local.properties
+frontend/android/app/src/main/assets/
+frontend/android/capacitor-cordova-android-plugins/

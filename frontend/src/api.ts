@@ -1,8 +1,11 @@
+import { native, endpoint } from "./native/runtime";
 export type Mode = "platform" | "tenant";
 let access = "";
+let nativeRefresh = "";
 let refreshing: Promise<void> | null = null;
 export function clearAccess() {
   access = "";
+  nativeRefresh = "";
 }
 export function cookie(name: string) {
   return (
@@ -15,6 +18,9 @@ export function cookie(name: string) {
 const prefix = (mode: Mode) =>
   mode === "platform" ? "/api/v1/platform/auth" : "/api/v1/auth";
 export async function login(mode: Mode, body: unknown) {
+  if (native && mode === "platform")
+    throw Error("Use the web platform console for platform administration.");
+  if (native) body = { ...(body as object), client_type: "native" };
   const data = await call(
     prefix(mode) + "/login",
     { method: "POST", body: JSON.stringify(body) },
@@ -22,24 +28,27 @@ export async function login(mode: Mode, body: unknown) {
     false,
   );
   access = data.access_token;
+  nativeRefresh = data.refresh_token || "";
 }
 export async function refresh(mode: Mode) {
   if (!refreshing) {
     refreshing = (async () => {
-      const r = await fetch(prefix(mode) + "/refresh", {
+      const r = await fetch(endpoint(prefix(mode) + "/refresh"), {
         method: "POST",
         credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
           "X-CSRF-Token": cookie(mode + "_csrf"),
         },
-        body: "{}",
+        body: JSON.stringify(native ? { refresh_token: nativeRefresh } : {}),
       });
       if (!r.ok) {
         clearAccess();
         throw new Error("Your session has ended. Please sign in again.");
       }
-      access = (await r.json()).access_token;
+      const data = await r.json();
+      access = data.access_token;
+      nativeRefresh = data.refresh_token || "";
     })().finally(() => {
       refreshing = null;
     });
@@ -48,19 +57,44 @@ export async function refresh(mode: Mode) {
 }
 export async function logout(mode: Mode) {
   try {
+    const { stopReminders } = await import("./native/Notifications");
+    await stopReminders();
+    if (native && access) {
+      const { installationId } = await import("./native/runtime");
+      await call(
+        "/api/v1/me/push-device",
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            installation_id: await installationId(),
+            token: null,
+          }),
+        },
+        "tenant",
+      ).catch(() => {});
+    }
     await call(
       prefix(mode) + "/logout",
       {
         method: "POST",
-        body: "{}",
+        body: JSON.stringify(native ? { refresh_token: nativeRefresh } : {}),
         headers: { "X-CSRF-Token": cookie(mode + "_csrf") },
       },
       mode,
       false,
     );
   } finally {
-    sessionStorage.removeItem("telite-installation");
     clearAccess();
+    const { clearInstallation, FrontCamera } = await import("./native/runtime");
+    try {
+      if (native && (await FrontCamera.configuration()).pushConfigured) {
+        const { PushNotifications } =
+          await import("@capacitor/push-notifications");
+        await PushNotifications.unregister();
+      }
+    } finally {
+      await clearInstallation();
+    }
   }
 }
 export async function call(
@@ -75,7 +109,7 @@ export async function call(
   };
   if (access) headers.Authorization = "Bearer " + access;
   const request = () =>
-    fetch(path, { ...options, headers, credentials: "same-origin" });
+    fetch(endpoint(path), { ...options, headers, credentials: "same-origin" });
   let response: Response;
   try {
     response = await request();

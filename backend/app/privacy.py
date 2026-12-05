@@ -55,6 +55,11 @@ def deletion(body: Deletion, request: Request, db=Depends(identity)):
             "UPDATE app.auth_sessions SET revoked_at=now() WHERE tenant_id=app.current_tenant() AND user_id=:uid",
             uid=request.state.user["id"],
         )
+        run(
+            db,
+            "UPDATE app.devices SET push_token_ciphertext=NULL,revoked_at=COALESCE(revoked_at,now()) WHERE tenant_id=app.current_tenant() AND user_id=:uid",
+            uid=request.state.user["id"],
+        )
         audit(db, request, "DELETION_REQUESTED", result["id"])
         return dict(result)
 
