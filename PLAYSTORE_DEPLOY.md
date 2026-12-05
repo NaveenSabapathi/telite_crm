@@ -4,7 +4,7 @@ Checkpoint 3 implements bundled Capacitor Android packaging for `com.telitesyste
 
 ## Toolchain and install
 
-Use Node 24, JDK 21, Android Studio supporting API 36, Android platform 36 and build tools 36.0.0 plus AGP's default 35.0.0. Capacitor core/Android/CLI 8.6.3 and each native plugin are pinned in `frontend/package-lock.json`. Gradle wrapper 8.14.3 and Android Gradle Plugin 8.13.0 are committed. Do not run `cap add android` again: the project already exists.
+Use Node 24, JDK 21, Android Studio supporting API 36, Android platform 36 and build tools 36.0.0 plus AGP's default 35.0.0. Capacitor core/Android/CLI 8.6.3 and each native plugin are pinned in `frontend/package-lock.json`. Gradle wrapper 8.14.3 and Android Gradle Plugin 8.13.2 are committed. Do not run `cap add android` again: the project already exists.
 
 ```bash
 cd frontend
@@ -16,11 +16,11 @@ npm run android:debug
 
 Set `VITE_API_ORIGIN` to the actual deployed CRM HTTPS origin, without a path or trailing slash, before each native build. It is a public build setting, not a secret. `android:debug` runs the web production build, `cap sync android` and Gradle `assembleDebug`. The generated APK is `frontend/android/app/build/outputs/apk/debug/app-debug.apk`. Normal `npm run build` produces the same-origin website without a native API override.
 
-The native app uses bearer authentication with the existing backend's `client_type=native` flow. Access and rotating refresh tokens stay in memory; reopening the app requires sign-in. Tokens are not stored in Preferences, localStorage or the APK. Preferences holds only the installation ID. The tenant API permits the exact bundled WebView origin `https://localhost` with explicit methods/headers and without cookie credentials. Platform administration remains web-only. Deploy the backend CORS change before using the Android app; never allow arbitrary origins or disable HTTPS verification.
+The native app uses bearer authentication with the existing backend's `client_type=native` flow. Access tokens stay in memory. Rotating refresh tokens are encrypted with Android Keystore through the pinned `@aparajita/capacitor-secure-storage` plugin, allowing silent restoration on app restart/WebView reload. Network/server errors retain the saved session and show a retry screen; explicit 401/403 rejection or sign-out clears it. Tokens are not stored in Preferences, localStorage or the APK. Preferences holds only the installation ID. The tenant API permits the exact bundled WebView origin `https://localhost` with explicit methods/headers and without cookie credentials. Platform administration remains web-only. Deploy the backend CORS change before using the Android app; never allow arbitrary origins or disable HTTPS verification.
 
 ## Camera, GPS, files and permission behavior
 
-Attendance first presents the camera disclosure, then requests permission. Android attendance uses the registered `FrontCamera` Capacitor bridge and a CameraX activity that binds only the front lens. Capacitor's generic camera direction option is not guaranteed on Android, so it is not used to choose the attendance lens. No-front-camera devices receive an attendance-exception message. Capture is foreground-only, temporary files are removed, images are compressed to fit server limits, and users confirm/retake/cancel the preview. A killed camera process never submits an attendance action automatically; reopen the app, sign in and retry. The web fallback uses front-facing `getUserMedia` and stops the stream after capture or cancellation.
+Attendance first presents the camera disclosure, then requests permission. Android attendance uses the registered `FrontCamera` Capacitor bridge and a CameraX activity that binds only the front lens. Capacitor's generic camera direction option is not guaranteed on Android, so it is not used to choose the attendance lens. No-front-camera devices receive an attendance-exception message. Capture is foreground-only, temporary files are removed, images are compressed to fit server limits, and users confirm/retake/cancel the preview. A killed camera process never submits an attendance action automatically; reopen the app, allow session restoration and retry. The web fallback uses front-facing `getUserMedia` and stops the stream after capture or cancellation.
 
 Other photo attachments use `@capacitor/camera` only after a separate disclosure; the Web fallback remains the file chooser. Downloads on Android use private cache files and the system share sheet (`@capacitor/filesystem` / `@capacitor/share`); the temporary export is scheduled for cache removal five minutes after sharing. Web uses normal browser downloads.
 
@@ -53,8 +53,8 @@ read -rs -p 'Keystore password: ' CRM_KEYSTORE_PASSWORD; echo
 export CRM_KEYSTORE_PASSWORD
 read -rs -p 'Key password: ' CRM_KEY_PASSWORD; echo
 export CRM_KEY_PASSWORD
-export CRM_VERSION_CODE=1
-export CRM_VERSION_NAME=0.3.0
+export CRM_VERSION_CODE=2
+export CRM_VERSION_NAME=0.3.1
 npm run android:release
 unset CRM_KEYSTORE_PASSWORD CRM_KEY_PASSWORD
 ```

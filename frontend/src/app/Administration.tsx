@@ -1,6 +1,16 @@
+import { navigationKey, savedPage } from "./navigation";
 import { native } from "../native/runtime";
 import React, { useEffect, useState, FormEvent } from "react";
-import { call, login, logout, refresh, clearAccess, Mode } from "../api";
+import {
+  call,
+  login,
+  logout,
+  refresh,
+  clearAccess,
+  Mode,
+  SessionExpiredError,
+  explicitlySignedOut,
+} from "../api";
 import { OperationsWorkspace } from "../views/OperationsWorkspace";
 import { EnterpriseProvider } from "../enterprise/shared";
 import { IssueReporter } from "../enterprise/Support";
@@ -73,6 +83,79 @@ export default function Administration() {
     () => new URLSearchParams(location.hash.slice(1)).get("purpose") || "RESET",
   );
   const [resetDone, setResetDone] = useState(false);
+  const [boot, setBoot] = useState<"loading" | "ready" | "error">("loading");
+  const [bootError, setBootError] = useState("");
+  const [bootAttempt, setBootAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    if (resetToken || explicitlySignedOut(mode)) {
+      setBoot("ready");
+      return;
+    }
+    setBoot("loading");
+    setBootError("");
+    void (async () => {
+      try {
+        await refresh(mode);
+        if (!active) return;
+        const restored = await load(mode, 0, "");
+        if (!active) return;
+        setPage(savedPage(mode, restored));
+        setSigned(true);
+        setBoot("ready");
+      } catch (e) {
+        if (!active) return;
+        if (e instanceof SessionExpiredError) {
+          setSigned(false);
+          setProfile(null);
+          setBoot("ready");
+        } else {
+          setBootError((e as Error).message);
+          setBoot("error");
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [mode, bootAttempt]);
+  useEffect(() => {
+    const expired = (e: Event) => {
+      if ((e as CustomEvent).detail !== mode) return;
+      setSigned(false);
+      setProfile(null);
+      setBoot("ready");
+    };
+    const changed = (e: Event) => {
+      if ((e as CustomEvent).detail !== mode) return;
+      setSigned(false);
+      setProfile(null);
+      setBoot("loading");
+      setBootAttempt((n) => n + 1);
+    };
+    const signedOutElsewhere = (e: StorageEvent) => {
+      if (e.key === "telite-signed-out-" + mode && e.newValue === "true") {
+        clearAccess();
+        expired(new CustomEvent("telite-auth-expired", { detail: mode }));
+      }
+    };
+    window.addEventListener("telite-auth-expired", expired);
+    window.addEventListener("telite-auth-context", changed);
+    window.addEventListener("storage", signedOutElsewhere);
+    return () => {
+      window.removeEventListener("telite-auth-expired", expired);
+      window.removeEventListener("telite-auth-context", changed);
+      window.removeEventListener("storage", signedOutElsewhere);
+    };
+  }, [mode]);
+  useEffect(() => {
+    if (
+      signed &&
+      profile &&
+      ["companies", "employees", "operations"].includes(page)
+    )
+      sessionStorage.setItem(navigationKey(mode, profile), page);
+  }, [signed, profile, page, mode]);
   useEffect(() => {
     if (resetToken) history.replaceState(null, "", location.pathname);
   }, []);
@@ -90,20 +173,25 @@ export default function Administration() {
   }
   async function load(m = mode, start = offset, q = search) {
     if (m === "platform") {
-      const [list, metrics] = await Promise.all([
+      const [list, metrics, actor] = await Promise.all([
         call(
           `/api/v1/platform/tenants?limit=25&offset=${start}&q=${encodeURIComponent(q)}`,
         ),
         call("/api/v1/platform/health"),
+        call("/api/v1/platform/me"),
       ]);
       setTenants(list.data);
       setNext(list.next_offset);
       setHealth(metrics);
+      const context = { user: actor };
+      setProfile(context);
+      return context;
     } else {
       const me = await call("/api/v1/me", {}, m);
       setProfile(me);
       if (me.user.role === "COMPANY_ADMIN")
         setUsers((await call("/api/v1/users?limit=100", {}, m)).data);
+      return me;
     }
   }
   async function signIn(e: FormEvent<HTMLFormElement>) {
@@ -337,6 +425,31 @@ export default function Administration() {
         </section>
       </main>
     );
+  if (boot !== "ready")
+    return (
+      <main className="login">
+        <section className="login-card">
+          <h1>
+            {boot === "loading"
+              ? "Restoring your session…"
+              : "Unable to restore your session"}
+          </h1>
+          {boot === "loading" ? (
+            <p role="status">Connecting securely to your workspace…</p>
+          ) : (
+            <>
+              <p role="alert">
+                {bootError ||
+                  "Connection unavailable. Your saved session has been kept."}
+              </p>
+              <button onClick={() => setBootAttempt((n) => n + 1)}>
+                Retry session restoration
+              </button>
+            </>
+          )}
+        </section>
+      </main>
+    );
   if (!signed)
     return (
       <main className="login">
@@ -365,7 +478,9 @@ export default function Administration() {
               disabled={native}
               className={mode === "platform" ? "active" : "ghost"}
               onClick={() => {
+                if (mode === "platform") return;
                 clearAccess();
+                setBoot("loading");
                 setMode("platform");
               }}
             >
@@ -374,7 +489,9 @@ export default function Administration() {
             <button
               className={mode === "tenant" ? "active" : "ghost"}
               onClick={() => {
+                if (mode === "tenant") return;
                 clearAccess();
+                setBoot("loading");
                 setMode("tenant");
               }}
             >
@@ -422,14 +539,7 @@ export default function Administration() {
           <button
             className="ghost"
             disabled={busy}
-            onClick={() =>
-              void work(async () => {
-                await refresh(mode);
-                await load(mode);
-                setSigned(true);
-                setPage(mode === "platform" ? "companies" : "employees");
-              })
-            }
+            onClick={() => setBootAttempt((n) => n + 1)}
           >
             Resume existing session
           </button>

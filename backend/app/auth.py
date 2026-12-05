@@ -92,6 +92,7 @@ def logout(body: Refresh, request: Request, response: Response):
             fail()
         run(db, "UPDATE app.auth_sessions SET revoked_at=now() WHERE family_id=:id", id=session["family_id"])
     response.delete_cookie("tenant_refresh", path="/api/v1/auth")
+    response.delete_cookie("tenant_refresh", path="/")
     response.delete_cookie("tenant_csrf", path="/")
 
 

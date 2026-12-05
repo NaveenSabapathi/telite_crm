@@ -78,6 +78,7 @@ def logout(request: Request, response: Response):
         web_guard(request, session["csrf_hash"])
         run(db, "UPDATE control.platform_sessions SET revoked_at=now() WHERE family_id=:id", id=session["family_id"])
     response.delete_cookie("platform_refresh", path="/api/v1/platform/auth")
+    response.delete_cookie("platform_refresh", path="/")
     response.delete_cookie("platform_csrf", path="/")
 
 

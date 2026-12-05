@@ -3,6 +3,7 @@ const config: CapacitorConfig = {
   appId: "com.telitesystems.crm",
   appName: "Telite CRM",
   webDir: "dist",
+  loggingBehavior: "none",
   server: { androidScheme: "https", cleartext: false },
   android: { allowMixedContent: false },
   plugins: {

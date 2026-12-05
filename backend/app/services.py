@@ -206,13 +206,16 @@ def session_response(response, result, refresh, platform=False, native=False):
     else:
         path = "/api/v1/platform/auth" if platform else "/api/v1/auth"
         prefix = "platform" if platform else "tenant"
+        response.delete_cookie(
+            f"{prefix}_refresh", path=path, secure=settings().cookie_secure, httponly=True, samesite="lax"
+        )
         response.set_cookie(
             f"{prefix}_refresh",
             refresh,
             httponly=True,
             secure=settings().cookie_secure,
-            samesite="strict",
-            path=path,
+            samesite="lax",
+            path="/",
             max_age=settings().refresh_token_ttl_seconds,
         )
         response.set_cookie(
@@ -220,7 +223,7 @@ def session_response(response, result, refresh, platform=False, native=False):
             result["csrf_token"],
             httponly=False,
             secure=settings().cookie_secure,
-            samesite="strict",
+            samesite="lax",
             path="/",
             max_age=settings().refresh_token_ttl_seconds,
         )
