@@ -68,10 +68,12 @@ export function Application() {
                 <p>
                   Optional reminders use your assigned shifts. Android push
                   delivery uses Firebase Cloud Messaging, a device registration
-                  token and a resettable installation identifier. Preferences
-                  stores the installation identifier; account tokens are not
-                  stored there. Browser notification reminders require an open
-                  page. Notification text is kept generic to reduce lock-screen
+                  token and a resettable installation identifier. The Android
+                  refresh token is encrypted with Android Keystore so your
+                  session can resume after an app restart. Preferences stores
+                  the installation identifier; account tokens are not stored
+                  there. Browser notification reminders require an open page.
+                  Notification text is kept generic to reduce lock-screen
                   exposure.
                 </p>
                 <h2>Access, providers and security</h2>

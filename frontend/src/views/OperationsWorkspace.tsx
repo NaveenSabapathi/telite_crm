@@ -1,3 +1,4 @@
+import { navigationKey } from "../app/navigation";
 import { NotificationSettings, stopReminders } from "../native/Notifications";
 import { useEffect, useState, useRef } from "react";
 import { ReportsCenter, EventLogs } from "../enterprise/Reports";
@@ -16,9 +17,15 @@ import { get, post, form } from "../features/client";
 export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
   const admin = profile.user.role === "COMPANY_ADMIN",
     desktop = admin || profile.user.role === "DISPATCHER";
-  const [tab, setTab] = useState(
-      admin ? "Dashboard" : desktop ? "Service Tickets" : "Attendance",
-    ),
+  const [tab, setTab] = useState(() => {
+      const previous = sessionStorage.getItem(
+        navigationKey("tenant", profile) + ":tab",
+      );
+      return (
+        previous ||
+        (admin ? "Dashboard" : desktop ? "Service Tickets" : "Attendance")
+      );
+    }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [alerts, setAlerts] = useState<any[]>([]),
@@ -75,6 +82,12 @@ export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
     "Help & Directory",
     "Profile",
   ];
+  useEffect(() => {
+    if (tabs.includes(tab) && tab !== "Employees")
+      sessionStorage.setItem(navigationKey("tenant", profile) + ":tab", tab);
+    else
+      setTab(admin ? "Dashboard" : desktop ? "Service Tickets" : "Attendance");
+  }, [tab, profile.user.id]);
   const visibleTabs = tabs
     .filter(
       (t) =>

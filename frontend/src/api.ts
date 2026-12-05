@@ -1,11 +1,22 @@
 import { native, endpoint } from "./native/runtime";
+import {
+  readRefreshToken,
+  saveRefreshToken,
+  removeRefreshToken,
+} from "./native/session";
 export type Mode = "platform" | "tenant";
-let access = "";
-let nativeRefresh = "";
-let refreshing: Promise<void> | null = null;
+export class SessionExpiredError extends Error {}
+let access = "",
+  nativeRefresh = "";
+let accessMode: Mode | null = null;
+let authEpoch = 0;
+let ending = false;
+const refreshing = new Map<Mode, { epoch: number; promise: Promise<void> }>();
 export function clearAccess() {
   access = "";
   nativeRefresh = "";
+  accessMode = null;
+  authEpoch++;
 }
 export function cookie(name: string) {
   return (
@@ -17,9 +28,42 @@ export function cookie(name: string) {
 }
 const prefix = (mode: Mode) =>
   mode === "platform" ? "/api/v1/platform/auth" : "/api/v1/auth";
+export const explicitlySignedOut = (mode: Mode) =>
+  localStorage.getItem("telite-signed-out-" + mode) === "true";
+function identity(token: string) {
+  try {
+    const claims = JSON.parse(
+      atob(token.split(".")[1].replaceAll("-", "+").replaceAll("_", "/")),
+    );
+    return `${claims.tid || "platform"}:${claims.sub}`;
+  } catch {
+    throw Error("The server returned an invalid access token.");
+  }
+}
+async function installSession(mode: Mode, data: any, epoch: number) {
+  if (epoch !== authEpoch) throw Error("Session restoration was superseded.");
+  if (typeof data.access_token !== "string")
+    throw Error("The server returned no access token.");
+  const nextIdentity = identity(data.access_token);
+  if (access && accessMode === mode && identity(access) !== nextIdentity) {
+    clearAccess();
+    window.dispatchEvent(
+      new CustomEvent("telite-auth-context", { detail: mode }),
+    );
+    throw Error("Your signed-in account changed. Restoring its workspace.");
+  }
+  if (native) await saveRefreshToken(data.refresh_token);
+  if (epoch !== authEpoch) throw Error("Session restoration was superseded.");
+  access = data.access_token;
+  nativeRefresh = data.refresh_token || "";
+  accessMode = mode;
+}
 export async function login(mode: Mode, body: unknown) {
   if (native && mode === "platform")
     throw Error("Use the web platform console for platform administration.");
+  ending = false;
+  clearAccess();
+  const epoch = authEpoch;
   if (native) body = { ...(body as object), client_type: "native" };
   const data = await call(
     prefix(mode) + "/login",
@@ -27,38 +71,112 @@ export async function login(mode: Mode, body: unknown) {
     mode,
     false,
   );
-  access = data.access_token;
-  nativeRefresh = data.refresh_token || "";
+  try {
+    await installSession(mode, data, epoch);
+  } catch (error) {
+    // A failed Keystore write must not turn into plaintext persistence.
+    if (native && data.refresh_token)
+      await fetch(endpoint(prefix(mode) + "/logout"), {
+        method: "POST",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: data.refresh_token }),
+      }).catch(() => {});
+    throw error;
+  }
+  localStorage.removeItem("telite-signed-out-" + mode);
 }
 export async function refresh(mode: Mode) {
-  if (!refreshing) {
-    refreshing = (async () => {
-      const r = await fetch(endpoint(prefix(mode) + "/refresh"), {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": cookie(mode + "_csrf"),
-        },
-        body: JSON.stringify(native ? { refresh_token: nativeRefresh } : {}),
-      });
-      if (!r.ok) {
-        clearAccess();
-        throw new Error("Your session has ended. Please sign in again.");
-      }
-      const data = await r.json();
-      access = data.access_token;
-      nativeRefresh = data.refresh_token || "";
-    })().finally(() => {
-      refreshing = null;
+  if (ending || explicitlySignedOut(mode))
+    throw new SessionExpiredError("You are signed out. Please sign in again.");
+  const previous = refreshing.get(mode);
+  if (previous?.epoch === authEpoch) return previous.promise;
+  const epoch = authEpoch;
+  const operation = async () => {
+    if (epoch !== authEpoch) throw Error("Session restoration was superseded.");
+    const token = native ? nativeRefresh || (await readRefreshToken()) : "";
+    if (native && !token) {
+      clearAccess();
+      window.dispatchEvent(
+        new CustomEvent("telite-auth-expired", { detail: mode }),
+      );
+      throw new SessionExpiredError("No saved session. Please sign in.");
+    }
+    const response = await fetch(endpoint(prefix(mode) + "/refresh"), {
+      method: "POST",
+      credentials: native ? "omit" : "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(native ? {} : { "X-CSRF-Token": cookie(mode + "_csrf") }),
+      },
+      body: JSON.stringify(native ? { refresh_token: token } : {}),
     });
-  }
-  return refreshing;
+    if (epoch !== authEpoch) throw Error("Session restoration was superseded.");
+    if (response.status === 401 || response.status === 403) {
+      clearAccess();
+      let storageError: unknown;
+      try {
+        await removeRefreshToken();
+      } catch (e) {
+        storageError = e;
+      }
+      // Best-effort server/cookie revocation. Do not recurse through the interceptor.
+      const controller = new AbortController(),
+        timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        await fetch(endpoint(prefix(mode) + "/logout"), {
+          method: "POST",
+          credentials: native ? "omit" : "include",
+          signal: controller.signal,
+          headers: {
+            "Content-Type": "application/json",
+            ...(native ? {} : { "X-CSRF-Token": cookie(mode + "_csrf") }),
+          },
+          body: JSON.stringify(native ? { refresh_token: token } : {}),
+        });
+      } catch {
+        /* The rejected credential remains unusable; a future boot may retry cookie cleanup. */
+      } finally {
+        clearTimeout(timer);
+      }
+      if (storageError) throw storageError;
+      window.dispatchEvent(
+        new CustomEvent("telite-auth-expired", { detail: mode }),
+      );
+      throw new SessionExpiredError(
+        "Your session has ended. Please sign in again.",
+      );
+    }
+    if (!response.ok)
+      throw Error(
+        response.status === 429
+          ? "Session restoration is temporarily rate limited. Wait and retry."
+          : "The server could not restore your session. Retry shortly.",
+      );
+    await installSession(mode, await response.json(), epoch);
+  };
+  // Read the latest cookie/CSRF pair inside the cross-tab lock.
+  const promise: Promise<void> = (
+    !native && navigator.locks
+      ? navigator.locks.request("telite-refresh-" + mode, operation)
+      : operation()
+  )
+    .then(() => undefined)
+    .finally(() => {
+      if (refreshing.get(mode)?.promise === promise) refreshing.delete(mode);
+    });
+  refreshing.set(mode, { epoch, promise });
+  return promise;
 }
 export async function logout(mode: Mode) {
+  ending = true;
+  localStorage.setItem("telite-signed-out-" + mode, "true");
+  // Finish rotation before revoking its replacement; never restore after logout.
+  await Promise.allSettled([...refreshing.values()].map((r) => r.promise));
   try {
     const { stopReminders } = await import("./native/Notifications");
     await stopReminders();
+    const token = native ? nativeRefresh || (await readRefreshToken()) : "";
     if (native && access) {
       const { installationId } = await import("./native/runtime");
       await call(
@@ -71,29 +189,36 @@ export async function logout(mode: Mode) {
           }),
         },
         "tenant",
+        false,
       ).catch(() => {});
     }
     await call(
       prefix(mode) + "/logout",
       {
         method: "POST",
-        body: JSON.stringify(native ? { refresh_token: nativeRefresh } : {}),
-        headers: { "X-CSRF-Token": cookie(mode + "_csrf") },
+        body: JSON.stringify(native ? { refresh_token: token } : {}),
+        headers: native ? {} : { "X-CSRF-Token": cookie(mode + "_csrf") },
       },
       mode,
       false,
     );
   } finally {
     clearAccess();
-    const { clearInstallation, FrontCamera } = await import("./native/runtime");
     try {
-      if (native && (await FrontCamera.configuration()).pushConfigured) {
-        const { PushNotifications } =
-          await import("@capacitor/push-notifications");
-        await PushNotifications.unregister();
-      }
+      await removeRefreshToken();
     } finally {
-      await clearInstallation();
+      const { clearInstallation, FrontCamera } =
+        await import("./native/runtime");
+      try {
+        if (native && (await FrontCamera.configuration()).pushConfigured) {
+          const { PushNotifications } =
+            await import("@capacitor/push-notifications");
+          await PushNotifications.unregister();
+        }
+      } finally {
+        await clearInstallation();
+        ending = false;
+      }
     }
   }
 }
@@ -107,9 +232,15 @@ export async function call(
     "Content-Type": "application/json",
     ...((options.headers as Record<string, string>) || {}),
   };
-  if (access) headers.Authorization = "Bearer " + access;
+  const requestEpoch = authEpoch;
+  const sentAccess = accessMode === mode ? access : "";
+  if (sentAccess) headers.Authorization = "Bearer " + sentAccess;
   const request = () =>
-    fetch(endpoint(path), { ...options, headers, credentials: "same-origin" });
+    fetch(endpoint(path), {
+      ...options,
+      headers,
+      credentials: native ? "omit" : "include",
+    });
   let response: Response;
   try {
     response = await request();
@@ -126,7 +257,17 @@ export async function call(
     } else throw error;
   }
   if (response.status === 401 && retry) {
-    await refresh(mode);
+    if (requestEpoch !== authEpoch)
+      throw Error(
+        "Your session changed. Reload this record before trying again.",
+      );
+    // A slower 401 may belong to the token another request already replaced.
+    if (!access || access === sentAccess || accessMode !== mode)
+      await refresh(mode);
+    if (requestEpoch !== authEpoch)
+      throw Error(
+        "Your session changed. Reload this record before trying again.",
+      );
     return call(path, options, mode, false);
   }
   if (response.status === 204) return null;

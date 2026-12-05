@@ -1,7 +1,7 @@
 name: Android verification
 on:
   push:
-    branches: [main, 'feature/checkpoint-3-android']
+    branches: [main, 'feature/checkpoint-3-android', 'fix/automatic-session-restoration']
   pull_request:
     paths: ['frontend/**', '.github/workflows/android.yml']
 permissions:
