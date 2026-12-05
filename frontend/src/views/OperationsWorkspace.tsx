@@ -1,3 +1,4 @@
+import { NotificationSettings, stopReminders } from "../native/Notifications";
 import { useEffect, useState, useRef } from "react";
 import { ReportsCenter, EventLogs } from "../enterprise/Reports";
 import { Expenses, OverDuty, TeamApprovals } from "../enterprise/Requests";
@@ -23,6 +24,12 @@ export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
     [alerts, setAlerts] = useState<any[]>([]),
     [shift, setShift] = useState<any>(null);
   const { locate, modal, message } = useLocation();
+  useEffect(
+    () => () => {
+      void stopReminders().catch(() => {});
+    },
+    [],
+  );
   const { config, error: configError } = useEnterprise();
   const operationsCount = useRef(0);
   async function run(fn: () => Promise<void>) {
@@ -228,6 +235,7 @@ export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
                 </label>
                 <button>Request account & data deletion</button>
               </form>
+              <NotificationSettings />
               <section className="panel form-panel">
                 <h2>Work notifications</h2>
                 {alerts.map((a) => (

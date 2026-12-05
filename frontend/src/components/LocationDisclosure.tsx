@@ -1,3 +1,4 @@
+import { freshPosition, installationId, platform } from "../native/runtime";
 import { useRef, useState } from "react";
 import { post } from "../features/client";
 export function useLocation() {
@@ -22,40 +23,18 @@ export function useLocation() {
       });
       setVisible(false);
       setMessage("Getting a fresh GPS fix…");
-      if (!navigator.geolocation)
-        throw new Error("Location is unavailable on this device.");
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          let installation = sessionStorage.getItem("telite-installation");
-          if (!installation) {
-            installation = crypto.randomUUID();
-            sessionStorage.setItem("telite-installation", installation);
-          }
-          setMessage("GPS fix captured for this action");
-          pending.current?.resolve({
-            client_event_id: crypto.randomUUID(),
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
-            accuracy_meters: position.coords.accuracy,
-            captured_at: new Date(position.timestamp).toISOString(),
-            installation_id: installation,
-            platform: "web",
-          });
-          pending.current = null;
-        },
-        () => {
-          setMessage(
-            "Location unavailable — check device permission and retry.",
-          );
-          pending.current?.reject(
-            new Error(
-              "Location permission denied or GPS unavailable. Your form is preserved.",
-            ),
-          );
-          pending.current = null;
-        },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
-      );
+      const position = await freshPosition();
+      setMessage("GPS fix captured for this action");
+      pending.current?.resolve({
+        client_event_id: crypto.randomUUID(),
+        lat: position.coords.latitude,
+        lng: position.coords.longitude,
+        accuracy_meters: position.coords.accuracy,
+        captured_at: new Date(position.timestamp).toISOString(),
+        installation_id: await installationId(),
+        platform,
+      });
+      pending.current = null;
     } catch (e) {
       setVisible(false);
       pending.current?.reject(e as Error);

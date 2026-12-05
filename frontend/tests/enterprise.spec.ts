@@ -62,6 +62,7 @@ const image = () => ({
 
 test("enterprise dashboard, geofence map, reports and immutable event search", async ({
   page,
+  context,
 }) => {
   seed();
   await login(page);
@@ -73,6 +74,37 @@ test("enterprise dashboard, geofence map, reports and immutable event search", a
   await expect(
     page.getByRole("region", { name: "Branch geofence map" }).first(),
   ).toBeVisible();
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({
+    latitude: 11.3009,
+    longitude: 77.7001,
+    accuracy: 5,
+  });
+  await page
+    .getByRole("button", { name: "Use current location", exact: true })
+    .first()
+    .click();
+  const disclosure = page.getByRole("dialog", {
+    name: "Location for branch setup",
+    exact: true,
+  });
+  await expect(disclosure).toContainText("No background location");
+  await disclosure
+    .getByRole("button", { name: "Not now", exact: true })
+    .click();
+  await expect(
+    page.getByLabel("Office latitude", { exact: true }).first(),
+  ).toHaveValue("11.3");
+  await page
+    .getByRole("button", { name: "Use current location", exact: true })
+    .first()
+    .click();
+  await disclosure
+    .getByRole("button", { name: "Agree and locate branch", exact: true })
+    .click();
+  await expect(
+    page.getByLabel("Office latitude", { exact: true }).first(),
+  ).toHaveValue("11.3009");
   await page
     .getByLabel("Exact geofence radius (metres)", { exact: true })
     .first()

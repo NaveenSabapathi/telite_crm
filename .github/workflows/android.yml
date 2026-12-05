@@ -1,0 +1,47 @@
+name: Android verification
+on:
+  push:
+    branches: [main, 'feature/checkpoint-3-android']
+  pull_request:
+    paths: ['frontend/**', '.github/workflows/android.yml']
+permissions:
+  contents: read
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - name: Install pinned Android SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;35.0.0'
+      - name: Build bundled debug APK
+        working-directory: frontend
+        env:
+          VITE_API_ORIGIN: https://crm.mindhootlabs.cloud
+        run: |
+          npm ci
+          npm run android:debug
+      - name: Inspect manifest and run native lint
+        working-directory: frontend/android
+        run: |
+          ./gradlew :app:lintDebug --no-daemon
+          python3 ../scripts/check-manifest.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telite-crm-android-debug
+          path: |
+            frontend/android/app/build/outputs/apk/debug/*.apk
+            frontend/android/app/build/reports/lint-results-debug.html
+          if-no-files-found: error
+          retention-days: 7

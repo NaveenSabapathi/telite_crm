@@ -1,3 +1,4 @@
+import { appVersion, platform } from "../native/runtime";
 import { useEffect, useState } from "react";
 import { Field } from "../components/Field";
 import { get, post } from "../features/client";
@@ -75,8 +76,8 @@ export function IssueReporter({
                     category: form.get("category"),
                     description: form.get("description"),
                     route: route.slice(0, 500),
-                    app_version: packageInfo.version,
-                    platform: "web",
+                    app_version: await appVersion(),
+                    platform,
                     screenshot_media_id,
                     contact_number: form.get("contact") || null,
                   });
@@ -91,7 +92,8 @@ export function IssueReporter({
             >
               <fieldset disabled={busy} className="workflow-body">
                 <p>
-                  Screen: <b>{route}</b> · Version {packageInfo.version} · Web
+                  Screen: <b>{route}</b> · Version {packageInfo.version} ·{" "}
+                  {platform}
                 </p>
                 <p>
                   Your company, account, timestamp and screen details will

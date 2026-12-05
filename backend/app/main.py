@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from .config import settings
 from .db import verify_runtime_role
@@ -26,6 +27,16 @@ def create_app(platform=False):
     app = FastAPI(title="Telite CRM Platform" if platform else "Telite CRM", version="0.2.0", lifespan=lifespan)
     app.state.platform = platform
     app.add_middleware(BodyLimitMiddleware)
+    if not platform:
+        # Bundled Android WebView origin only; web remains same-origin.
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=["https://localhost"],
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+            allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "If-Match"],
+            expose_headers=["Content-Disposition", "X-Request-ID"],
+        )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings().allowed_hosts.split(","))
 
     @app.middleware("http")

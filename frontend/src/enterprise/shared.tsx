@@ -1,3 +1,4 @@
+import { saveFile } from "../native/runtime";
 import {
   createContext,
   useContext,
@@ -172,14 +173,7 @@ export async function download(path: string, filename: string) {
   const blob = await call("/api/v1" + path, {}, "tenant");
   if (!(blob instanceof Blob))
     throw new Error("The server did not return a downloadable file.");
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  await saveFile(blob, filename);
 }
 export function Status({ value }: { value: string }) {
   return (

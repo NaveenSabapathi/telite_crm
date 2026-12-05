@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import Administration from "./app/Administration";
+import { Application } from "./native/Privacy";
 import "./style.css";
 import "./enterprise/style.css";
-createRoot(document.getElementById("root")!).render(<Administration />);
+createRoot(document.getElementById("root")!).render(<Application />);
