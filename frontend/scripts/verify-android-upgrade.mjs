@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -10,10 +10,14 @@ const previous = process.argv[3];
 const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
 if (!sdk)
   throw Error("Set ANDROID_HOME to verify the APK signing certificate.");
-const versions = readdirSync(path.join(sdk, "build-tools"))
-  .filter((v) => /^\d+(\.\d+)+$/.test(v))
-  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-const tools = path.join(sdk, "build-tools", versions.at(-1) || "");
+const buildToolsVersion = process.env.CRM_BUILD_TOOLS_VERSION || "36.0.0";
+const tools = path.join(sdk, "build-tools", buildToolsVersion);
+if (!existsSync(tools))
+  throw Error(
+    "Install Android build-tools " +
+      buildToolsVersion +
+      " before verifying APKs.",
+  );
 function run(binary, args) {
   const java = process.env.JAVA_HOME
     ? path.join(
@@ -42,13 +46,18 @@ function inspect(file) {
   const signed = run("apksigner", ["verify", "--print-certs", file]);
   const fingerprints = [
     ...signed.matchAll(
-      /Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]+)/g,
+      /^Signer(?:\s+\([^\r\n]*\))?\s+#\d+ certificate SHA-256 digest:\s*([a-fA-F0-9]{64})\b/gm,
     ),
   ]
     .map((m) => m[1].toLowerCase())
     .sort();
   if (!fingerprints.length)
-    throw Error("APK has no verified signing certificate.");
+    throw Error(
+      "Could not parse the verified certificate from apksigner " +
+        buildToolsVersion +
+        ": " +
+        signed,
+    );
   const pkg = run("aapt", ["dump", "badging", file]).match(
     /^package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'/m,
   );
