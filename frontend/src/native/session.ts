@@ -1,59 +1,87 @@
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { native } from "./runtime";
 const key = "telite.auth.refresh";
+const recovery = registerPlugin<{
+  hasSession(): Promise<{ present: boolean }>;
+  clearSession(): Promise<void>;
+}>("AuthSession");
+export class StoredSessionError extends Error {}
+export async function bounded<T>(
+  operation: Promise<T>,
+  ms: number,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new StoredSessionError("Encrypted storage did not respond."),
+            ),
+          ms,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function storage() {
   if (
     !native ||
     Capacitor.getPlatform() !== "android" ||
     !Capacitor.isPluginAvailable("SecureStorage")
   )
-    throw Error(
-      "Encrypted Android session storage is unavailable. Install the updated APK and retry.",
+    throw new StoredSessionError(
+      "Encrypted Android session storage is unavailable.",
     );
-  // Never load or use the plugin's plaintext Web fallback.
+  // The plugin's plaintext Web fallback must never be loaded.
   return (await import("@aparajita/capacitor-secure-storage")).SecureStorage;
+}
+export async function clearStoredSession() {
+  if (!native) return;
+  // This also deletes orphaned ciphertext when its Keystore alias no longer exists.
+  await bounded(recovery.clearSession(), 750);
+}
+export async function recoverStoredSession(
+  read: () => Promise<string | null>,
+  clear: () => Promise<void>,
+): Promise<string> {
+  try {
+    return (await read()) || "";
+  } catch {
+    console.warn(
+      "Saved session unavailable; clearing this device's session key.",
+    );
+    await clear().catch(() =>
+      console.warn(
+        "Session cleanup could not finish; manual sign-in remains available.",
+      ),
+    );
+    throw new StoredSessionError(
+      "Your previous session expired. Please sign in again.",
+    );
+  }
 }
 export async function readRefreshToken(): Promise<string> {
   if (!native) return "";
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return (
-      (await Promise.race([
-        storage().then((store) => store.getItem(key)),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(Error("Secure storage timed out")),
-            8000,
-          );
-        }),
-      ])) || ""
+  return recoverStoredSession(async () => {
+    const { present } = await bounded(recovery.hasSession(), 750);
+    if (!present) return "";
+    return bounded(
+      storage().then((store) => store.getItem(key)),
+      1000,
     );
-  } catch {
-    throw Error(
-      "Could not read the encrypted session. Unlock the device and retry.",
-    );
-  } finally {
-    clearTimeout(timer);
-  }
+  }, clearStoredSession);
 }
 export async function saveRefreshToken(token: string) {
   if (!native) return;
   if (!token) throw Error("The server returned no native refresh token.");
-  try {
-    await (await storage()).setItem(key, token);
-  } catch {
-    throw Error(
-      "Could not save the encrypted session. Check device storage and retry.",
-    );
-  }
+  await bounded(
+    storage().then((store) => store.setItem(key, token)),
+    1500,
+  );
 }
-export async function removeRefreshToken() {
-  if (!native) return;
-  try {
-    await (await storage()).removeItem(key);
-  } catch {
-    throw Error(
-      "Could not clear encrypted session storage. Retry sign-out on this device.",
-    );
-  }
-}
+export const removeRefreshToken = clearStoredSession;

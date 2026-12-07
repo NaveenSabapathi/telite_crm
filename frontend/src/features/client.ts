@@ -1,3 +1,4 @@
+import { toast } from "../components/Feedback";
 import { call } from "../api";
 export const get = (path: string) => call("/api/v1" + path, {}, "tenant");
 export const post = (
@@ -17,7 +18,22 @@ export const post = (
       body: JSON.stringify(body),
     },
     "tenant",
-  );
+  ).then((result) => {
+    const message =
+      path === "/attendance/punch-in"
+        ? "Punch-in recorded."
+        : /^\/attendance\/[^/]+\/punch-out$/.test(path)
+          ? "Punch-out recorded."
+          : path === "/expenses"
+            ? "Expense saved and sent for approval."
+            : path === "/overduty"
+              ? "Over-duty request saved and sent for approval."
+              : /^\/tickets\/[^/]+\/(assign|transition|close)$/.test(path)
+                ? "Ticket update saved."
+                : "";
+    if (message) toast(message);
+    return result;
+  });
 export const patch = (path: string, body: unknown, version: number) =>
   call(
     "/api/v1" + path,

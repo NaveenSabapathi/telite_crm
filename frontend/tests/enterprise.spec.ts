@@ -250,6 +250,9 @@ test("mobile employee expense, OD, issue report and supervisor review", async ({
       exact: true,
     }),
   ).toBeVisible();
+  await expect(
+    page.getByText("Expense saved and sent for approval.", { exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Over-Duty", exact: true }).click();
   const yesterday = new Date();
   yesterday.setUTCDate(yesterday.getUTCDate() - 1);
@@ -264,6 +267,11 @@ test("mobile employee expense, OD, issue report and supervisor review", async ({
     .click();
   await expect(
     page.getByText("OD request submitted.", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Over-duty request saved and sent for approval.", {
+      exact: true,
+    }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Report an issue", exact: true })

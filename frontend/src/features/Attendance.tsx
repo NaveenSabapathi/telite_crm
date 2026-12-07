@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSelfie } from "../enterprise/Evidence";
 import {
+  Empty,
   uploadEvidence,
   EvidenceDisclosure,
   useEnterprise,
@@ -172,7 +173,11 @@ export function Attendance({
             Next attendance
           </button>
         </div>
-        {!rows.length && <p>No attendance recorded.</p>}
+        {!rows.length && (
+          <Empty>
+            No attendance recorded yet. Punch in when your shift begins.
+          </Empty>
+        )}
       </section>
       <form
         className="panel form-panel"
@@ -206,6 +211,7 @@ export function Attendance({
       </form>
       <section className="panel form-panel">
         <h2>Leave requests</h2>
+        {!leaves.length && <Empty>No leave or permission requests yet.</Empty>}
         {leaves.map((l) => (
           <article className="work-card" key={l.id}>
             <b>

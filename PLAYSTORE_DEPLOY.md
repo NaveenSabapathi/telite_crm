@@ -53,8 +53,8 @@ read -rs -p 'Keystore password: ' CRM_KEYSTORE_PASSWORD; echo
 export CRM_KEYSTORE_PASSWORD
 read -rs -p 'Key password: ' CRM_KEY_PASSWORD; echo
 export CRM_KEY_PASSWORD
-export CRM_VERSION_CODE=2
-export CRM_VERSION_NAME=0.3.1
+export CRM_VERSION_CODE=3
+export CRM_VERSION_NAME=0.3.2
 npm run android:release
 unset CRM_KEYSTORE_PASSWORD CRM_KEY_PASSWORD
 ```

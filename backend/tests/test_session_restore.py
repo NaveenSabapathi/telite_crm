@@ -74,3 +74,11 @@ def test_native_restore_rotates_and_logout_revokes_entire_family(system):
     assert api.post("/api/v1/auth/logout", json={"refresh_token": replacement["refresh_token"]}).status_code == 204
     assert api.post("/api/v1/auth/refresh", json={"refresh_token": replacement["refresh_token"]}).status_code == 401
     assert api.get("/api/v1/me", headers=bearer(replacement)).status_code == 401
+
+
+def test_missing_and_corrupt_native_credentials_are_rejected_without_affecting_valid_session(system):
+    _, valid = create_tenant(system)
+    api = system["api"]
+    assert api.post("/api/v1/auth/refresh", json={}).status_code == 401
+    assert api.post("/api/v1/auth/refresh", json={"refresh_token": "corrupted-keystore-value"}).status_code == 401
+    assert api.post("/api/v1/auth/refresh", json={"refresh_token": valid["refresh_token"]}).status_code == 200

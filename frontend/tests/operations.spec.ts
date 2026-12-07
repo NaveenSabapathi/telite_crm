@@ -53,6 +53,9 @@ test("mobile attendance disclosure, geolocation, assigned ticket closure and pro
   await expect(
     page.getByRole("button", { name: "Punch out", exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByText("Punch-in recorded.", { exact: true }),
+  ).toBeVisible();
   await page
     .getByRole("button", { name: "Service Tickets", exact: true })
     .click();
@@ -69,6 +72,9 @@ test("mobile attendance disclosure, geolocation, assigned ticket closure and pro
       page.getByRole("heading", { name: "#1 · " + status, exact: true }),
     ).toBeVisible();
   }
+  await expect(
+    page.getByText("Ticket update saved.", { exact: true }).first(),
+  ).toBeVisible();
   await page.getByLabel("Completion photo", { exact: true }).setInputFiles({
     name: "after.png",
     mimeType: "image/png",

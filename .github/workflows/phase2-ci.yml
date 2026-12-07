@@ -69,6 +69,7 @@ jobs:
       - name: Browser integration
         env:
           PUBLIC_WEB_URL: http://localhost:5173
+          VITE_API_ORIGIN: https://crm.mindhootlabs.cloud
         run: |
           cd frontend
           npx playwright install --with-deps chromium

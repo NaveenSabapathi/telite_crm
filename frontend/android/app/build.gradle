@@ -9,8 +9,8 @@ android {
         applicationId "com.telitesystems.crm"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode Integer.parseInt(System.getenv('CRM_VERSION_CODE') ?: '2')
-        versionName System.getenv('CRM_VERSION_NAME') ?: '0.3.1'
+        versionCode Integer.parseInt(System.getenv('CRM_VERSION_CODE') ?: '3')
+        versionName System.getenv('CRM_VERSION_NAME') ?: '0.3.2'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

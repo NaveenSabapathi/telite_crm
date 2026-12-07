@@ -6,6 +6,7 @@ public class MainActivity extends BridgeActivity {
         java.io.File[] abandoned = getCacheDir().listFiles((dir, name) -> name.startsWith("attendance-") && name.endsWith(".jpg"));
         if (abandoned != null) for (java.io.File file : abandoned) file.delete();
         registerPlugin(FrontCameraPlugin.class);
+        registerPlugin(AuthSessionPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

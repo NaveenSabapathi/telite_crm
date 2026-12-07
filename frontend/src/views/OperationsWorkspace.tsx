@@ -1,3 +1,4 @@
+import { BusyContext, Skeleton, useOnline } from "../components/Feedback";
 import { navigationKey } from "../app/navigation";
 import { NotificationSettings, stopReminders } from "../native/Notifications";
 import { useEffect, useState, useRef } from "react";
@@ -15,6 +16,7 @@ import { Field } from "../components/Field";
 import { useLocation } from "../components/LocationDisclosure";
 import { get, post, form } from "../features/client";
 export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
+  const online = useOnline();
   const admin = profile.user.role === "COMPANY_ADMIN",
     desktop = admin || profile.user.role === "DISPATCHER";
   const [tab, setTab] = useState(() => {
@@ -26,7 +28,7 @@ export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
         (admin ? "Dashboard" : desktop ? "Service Tickets" : "Attendance")
       );
     }),
-    [busy, setBusy] = useState(false),
+    [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
     [alerts, setAlerts] = useState<any[]>([]),
     [shift, setShift] = useState<any>(null);
@@ -150,118 +152,128 @@ export function OperationsWorkspace({ profile, onAdmin, onLogout }: any) {
             {error || configError}
           </div>
         )}
-        {busy && <p role="status">Working…</p>}
-        <fieldset disabled={busy} className="workflow-body">
-          {tab === "Dashboard" && admin && (
-            <Dashboard {...{ profile, run }} onNavigate={setTab} />
-          )}
-          {tab === "Setup" && admin && <Setup {...{ run }} />}
-          {tab === "Attendance" &&
-            (profile.features.attendance_gps ? (
-              <Attendance {...{ profile, run, locate }} />
-            ) : (
-              <p>Attendance is disabled for your company.</p>
-            ))}
-          {tab === "Service Tickets" &&
-            (profile.features.field_service_tickets &&
-            ["COMPANY_ADMIN", "DISPATCHER", "ENGINEER"].includes(
-              profile.user.role,
-            ) ? (
-              <Tickets {...{ profile, run, locate }} />
-            ) : (
-              <p>Service tickets are unavailable for this role or company.</p>
-            ))}
-          {tab === "Leads (CRM)" &&
-            (profile.features.sales_crm &&
-            ["COMPANY_ADMIN", "SALES"].includes(profile.user.role) ? (
-              <Leads {...{ profile, run, locate }} />
-            ) : (
-              <p>CRM is unavailable for this role or company.</p>
-            ))}
-          {tab === "Reports Center" && admin && <ReportsCenter run={run} />}
-          {tab === "Expenses" && <Expenses {...{ profile, run }} />}
-          {tab === "Over-Duty" && <OverDuty {...{ profile, run }} />}
-          {tab === "Team Approvals" && <TeamApprovals {...{ profile, run }} />}
-          {tab === "Industry Settings" && canManage && (
-            <IndustrySettings run={run} />
-          )}
-          {tab === "WhatsApp Reports" && canManage && (
-            <WhatsAppSettings run={run} />
-          )}
-          {tab === "Event Logs" && canManage && <EventLogs run={run} />}
-          {tab === "Help & Directory" && <HelpDirectory run={run} />}
-          {tab === "Profile" && (
-            <>
-              <section className="panel form-panel">
-                <h2>Profile</h2>
-                <p>
-                  {profile.user.display_name} · {profile.user.email}
-                </p>
-                <p>{profile.user.role.replaceAll("_", " ")}</p>
-                <button onClick={() => void run(onLogout)}>Sign out</button>
-                <button
-                  className="secondary"
-                  onClick={() =>
+        {busy && (
+          <>
+            <p role="status">Working…</p>
+            <Skeleton label="Loading workspace…" />
+          </>
+        )}
+        <BusyContext.Provider value={busy}>
+          <fieldset disabled={busy || !online} className="workflow-body">
+            {tab === "Dashboard" && admin && (
+              <Dashboard {...{ profile, run }} onNavigate={setTab} />
+            )}
+            {tab === "Setup" && admin && <Setup {...{ run }} />}
+            {tab === "Attendance" &&
+              (profile.features.attendance_gps ? (
+                <Attendance {...{ profile, run, locate }} />
+              ) : (
+                <p>Attendance is disabled for your company.</p>
+              ))}
+            {tab === "Service Tickets" &&
+              (profile.features.field_service_tickets &&
+              ["COMPANY_ADMIN", "DISPATCHER", "ENGINEER"].includes(
+                profile.user.role,
+              ) ? (
+                <Tickets {...{ profile, run, locate }} />
+              ) : (
+                <p>Service tickets are unavailable for this role or company.</p>
+              ))}
+            {tab === "Leads (CRM)" &&
+              (profile.features.sales_crm &&
+              ["COMPANY_ADMIN", "SALES"].includes(profile.user.role) ? (
+                <Leads {...{ profile, run, locate }} />
+              ) : (
+                <p>CRM is unavailable for this role or company.</p>
+              ))}
+            {tab === "Reports Center" && admin && <ReportsCenter run={run} />}
+            {tab === "Expenses" && <Expenses {...{ profile, run }} />}
+            {tab === "Over-Duty" && <OverDuty {...{ profile, run }} />}
+            {tab === "Team Approvals" && (
+              <TeamApprovals {...{ profile, run }} />
+            )}
+            {tab === "Industry Settings" && canManage && (
+              <IndustrySettings run={run} />
+            )}
+            {tab === "WhatsApp Reports" && canManage && (
+              <WhatsAppSettings run={run} />
+            )}
+            {tab === "Event Logs" && canManage && <EventLogs run={run} />}
+            {tab === "Help & Directory" && <HelpDirectory run={run} />}
+            {tab === "Profile" && (
+              <>
+                <section className="panel form-panel">
+                  <h2>Profile</h2>
+                  <p>
+                    {profile.user.display_name} · {profile.user.email}
+                  </p>
+                  <p>{profile.user.role.replaceAll("_", " ")}</p>
+                  <button onClick={() => void run(onLogout)}>Sign out</button>
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      void run(async () => {
+                        await post("/me/location-consent", {
+                          granted: false,
+                          policy_version: "foreground-2026-11",
+                        });
+                      })
+                    }
+                  >
+                    Revoke location consent
+                  </button>
+                </section>
+                <form
+                  className="panel form-panel"
+                  onSubmit={(e) => {
+                    const f = form(e);
                     void run(async () => {
-                      await post("/me/location-consent", {
-                        granted: false,
-                        policy_version: "foreground-2026-11",
+                      await post("/me/deletion-requests", {
+                        password: f.password,
                       });
-                    })
-                  }
-                >
-                  Revoke location consent
-                </button>
-              </section>
-              <form
-                className="panel form-panel"
-                onSubmit={(e) => {
-                  const f = form(e);
-                  void run(async () => {
-                    await post("/me/deletion-requests", {
-                      password: f.password,
+                      window.alert(
+                        "Deletion request received. Sessions have been revoked. Your administrator will review retained company records and ownership transfer.",
+                      );
+                      await onLogout();
                     });
-                    window.alert(
-                      "Deletion request received. Sessions have been revoked. Your administrator will review retained company records and ownership transfer.",
-                    );
-                    await onLogout();
-                  });
-                }}
-              >
-                <h2>Account & data deletion request</h2>
-                <p>
-                  Request removal of your account and personal data. Your
-                  company must review legitimate record retention and transfer
-                  assigned work. This action submits a request and revokes
-                  current sessions; it does not claim that erasure is complete.
-                </p>
-                <Field
-                  label="Confirm your password"
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                />
-                <label className="check">
-                  <input type="checkbox" required />I want to request account
-                  and personal data deletion.
-                </label>
-                <button>Request account & data deletion</button>
-              </form>
-              <NotificationSettings />
-              <section className="panel form-panel">
-                <h2>Work notifications</h2>
-                {alerts.map((a) => (
-                  <article key={a.id} className="work-card">
-                    <b>{a.title}</b>
-                    <p>{a.body}</p>
-                  </article>
-                ))}
-                {!alerts.length && <p>No notifications.</p>}
-              </section>
-            </>
-          )}
-        </fieldset>
+                  }}
+                >
+                  <h2>Account & data deletion request</h2>
+                  <p>
+                    Request removal of your account and personal data. Your
+                    company must review legitimate record retention and transfer
+                    assigned work. This action submits a request and revokes
+                    current sessions; it does not claim that erasure is
+                    complete.
+                  </p>
+                  <Field
+                    label="Confirm your password"
+                    name="password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                  />
+                  <label className="check">
+                    <input type="checkbox" required />I want to request account
+                    and personal data deletion.
+                  </label>
+                  <button>Request account & data deletion</button>
+                </form>
+                <NotificationSettings />
+                <section className="panel form-panel">
+                  <h2>Work notifications</h2>
+                  {alerts.map((a) => (
+                    <article key={a.id} className="work-card">
+                      <b>{a.title}</b>
+                      <p>{a.body}</p>
+                    </article>
+                  ))}
+                  {!alerts.length && <p>No notifications.</p>}
+                </section>
+              </>
+            )}
+          </fieldset>
+        </BusyContext.Provider>
       </main>
       {!desktop && nav}
       {modal}

@@ -102,7 +102,7 @@ test("offline startup preserves the saved session and restores it after retry", 
   ).toBe(refresh.value);
   await page.unroute("**/api/v1/auth/refresh");
   await page
-    .getByRole("button", { name: "Retry session restoration", exact: true })
+    .getByRole("button", { name: "Retry connection", exact: true })
     .click();
   await expect(
     page.getByRole("heading", { name: "Today's operations", exact: true }),
@@ -186,7 +186,7 @@ test("a stalled refresh exits the splash and can be retried without losing the c
         name: "Unable to restore your session",
         exact: true,
       }),
-    ).toBeVisible({ timeout: 22000 });
+    ).toBeVisible({ timeout: 6500 });
     await expect(
       page.getByRole("button", { name: "Sign in securely" }),
     ).toHaveCount(0);
@@ -198,7 +198,7 @@ test("a stalled refresh exits the splash and can be retried without losing the c
     await page.unroute("**/api/v1/auth/refresh");
   }
   await page
-    .getByRole("button", { name: "Retry session restoration", exact: true })
+    .getByRole("button", { name: "Retry connection", exact: true })
     .click();
   await expect(
     page.getByRole("heading", { name: "Today's operations", exact: true }),
@@ -225,7 +225,7 @@ test("a stalled profile request cannot hold the startup splash indefinitely", as
         name: "Unable to restore your session",
         exact: true,
       }),
-    ).toBeVisible({ timeout: 25000 });
+    ).toBeVisible({ timeout: 6500 });
     await expect(
       page.getByRole("button", { name: "Sign in securely" }),
     ).toHaveCount(0);
@@ -234,9 +234,154 @@ test("a stalled profile request cannot hold the startup splash indefinitely", as
     await page.unroute("**/api/v1/me");
   }
   await page
-    .getByRole("button", { name: "Retry session restoration", exact: true })
+    .getByRole("button", { name: "Retry connection", exact: true })
     .click();
   await expect(
     page.getByRole("heading", { name: "Today's operations", exact: true }),
   ).toBeVisible();
+});
+
+test("empty browser storage opens sign-in without attempting refresh or showing a restoration error", async ({
+  page,
+}) => {
+  let refreshes = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/auth/refresh")) refreshes++;
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { name: "Sign in securely" }),
+  ).toBeVisible();
+  expect(refreshes).toBe(0);
+  await expect(
+    page.getByText("Restoring your session…", { exact: true }),
+  ).toHaveCount(0);
+});
+
+for (const failure of ["empty", "corrupt", "stalled"] as const) {
+  test(`Android ${failure} Keystore opens manual sign-in`, async ({ page }) => {
+    await page.addInitScript((failure) => {
+      (window as any).CapacitorCustomPlatform = { name: "android" };
+      (window as any).clearedSession = false;
+      (window as any).Capacitor = {
+        PluginHeaders: [
+          {
+            name: "AuthSession",
+            methods: [
+              { name: "hasSession", rtype: "promise" },
+              { name: "clearSession", rtype: "promise" },
+            ],
+          },
+          {
+            name: "SecureStorage",
+            methods: [{ name: "internalGetItem", rtype: "promise" }],
+          },
+          {
+            name: "App",
+            methods: [
+              { name: "addListener", rtype: "callback" },
+              { name: "removeListener", rtype: "promise" },
+            ],
+          },
+        ],
+        nativeCallback: () => "test-listener",
+        nativePromise: async (plugin: string, method: string) => {
+          if (plugin === "AuthSession" && method === "hasSession")
+            return { present: failure !== "empty" };
+          if (plugin === "AuthSession" && method === "clearSession") {
+            (window as any).clearedSession = true;
+            return;
+          }
+          if (plugin === "SecureStorage") {
+            if (failure === "stalled") return new Promise(() => {});
+            throw Error("Keystore invalidated");
+          }
+          return {};
+        },
+      };
+    }, failure);
+    await page.goto("/");
+    await expect(
+      page.getByRole("button", { name: "Sign in securely" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Retry connection" }),
+    ).toHaveCount(0);
+    if (failure !== "empty") {
+      expect(await page.evaluate(() => (window as any).clearedSession)).toBe(
+        true,
+      );
+      await expect(
+        page.getByText("Your previous session expired. Please sign in again.", {
+          exact: true,
+        }),
+      ).toBeVisible();
+    }
+  });
+}
+
+test("a five-second restore timeout always allows immediate manual sign-in", async ({
+  page,
+}) => {
+  seed();
+  await signIn(page);
+  let release!: () => void;
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  await page.route("**/api/v1/auth/refresh", async (route) => {
+    await held;
+    await route.abort().catch(() => {});
+  });
+  try {
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: "Sign in again", exact: true }),
+    ).toBeVisible({ timeout: 6500 });
+    await expect(
+      page.getByRole("button", { name: "Retry connection", exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Sign in again", exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Sign in securely" }),
+    ).toBeVisible();
+  } finally {
+    release();
+    await page.unroute("**/api/v1/auth/refresh");
+  }
+});
+
+test("sign-in password visibility, autofill and offline feedback remain accessible", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Company", exact: true }).click();
+  const password = page.getByLabel("Password", { exact: true });
+  await expect(page.getByLabel("Email address")).toHaveAttribute(
+    "autocomplete",
+    "email",
+  );
+  await expect(password).toHaveAttribute("autocomplete", "current-password");
+  await password.fill("visibility-check");
+  await page
+    .getByRole("button", { name: "Show password", exact: true })
+    .click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page
+    .getByRole("button", { name: "Hide password", exact: true })
+    .click();
+  await expect(password).toHaveAttribute("type", "password");
+  await page.getByRole("button", { name: "Sign in securely" }).click();
+  await expect(page.locator(".field-error").first()).toBeVisible();
+  await context.setOffline(true);
+  await expect(
+    page.getByText("Offline — check your internet connection", { exact: true }),
+  ).toBeVisible();
+  await context.setOffline(false);
+  await expect(
+    page.getByText("Offline — check your internet connection", { exact: true }),
+  ).toHaveCount(0);
 });

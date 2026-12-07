@@ -1,3 +1,4 @@
+import { BusyContext, Skeleton } from "../components/Feedback";
 import { saveFile } from "../native/runtime";
 import {
   createContext,
@@ -183,7 +184,8 @@ export function Status({ value }: { value: string }) {
   );
 }
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="empty-state">{children}</p>;
+  const busy = useContext(BusyContext);
+  return busy ? <Skeleton /> : <div className="empty-state">{children}</div>;
 }
 export function ProtectedImage({ id, label }: { id: string; label: string }) {
   const [url, setURL] = useState(""),

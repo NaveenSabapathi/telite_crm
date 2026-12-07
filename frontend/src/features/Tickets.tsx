@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useTerm } from "../enterprise/shared";
+import { Empty, useTerm } from "../enterprise/shared";
 import { MetadataEditor } from "../enterprise/Metadata";
 import { Field } from "../components/Field";
 import { Signature, imageData } from "../components/Signature";
@@ -108,7 +108,11 @@ export function Tickets({ profile, run, locate }: any) {
             </small>
           </button>
         ))}
-        {!rows.length && <p>No service tickets assigned.</p>}
+        {!rows.length && (
+          <Empty>
+            No tickets assigned today. Assigned work will appear here.
+          </Empty>
+        )}
         <div className="actions">
           <button disabled={!offset} onClick={() => setOffset(offset - 25)}>
             Previous tickets

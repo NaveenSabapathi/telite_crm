@@ -3,6 +3,7 @@ import {
   readRefreshToken,
   saveRefreshToken,
   removeRefreshToken,
+  StoredSessionError,
 } from "./native/session";
 export type Mode = "platform" | "tenant";
 export class SessionExpiredError extends Error {}
@@ -86,7 +87,11 @@ export async function login(mode: Mode, body: unknown) {
   }
   localStorage.removeItem("telite-signed-out-" + mode);
 }
-export async function refresh(mode: Mode) {
+export async function refresh(
+  mode: Mode,
+  signal?: AbortSignal,
+  onCredentialReady?: () => void,
+) {
   if (ending || explicitlySignedOut(mode))
     throw new SessionExpiredError("You are signed out. Please sign in again.");
   const previous = refreshing.get(mode);
@@ -94,7 +99,18 @@ export async function refresh(mode: Mode) {
   const epoch = authEpoch;
   const operation = async () => {
     if (epoch !== authEpoch) throw Error("Session restoration was superseded.");
-    const token = native ? nativeRefresh || (await readRefreshToken()) : "";
+    let token = "";
+    try {
+      token = native ? nativeRefresh || (await readRefreshToken()) : "";
+    } catch (error) {
+      if (error instanceof StoredSessionError)
+        throw new SessionExpiredError(error.message);
+      throw error;
+    }
+    if (epoch !== authEpoch || signal?.aborted)
+      throw Error("Session restoration was cancelled.");
+    if (!native && !cookie(mode + "_csrf"))
+      throw new SessionExpiredError("No saved session. Please sign in.");
     if (native && !token) {
       clearAccess();
       window.dispatchEvent(
@@ -102,59 +118,49 @@ export async function refresh(mode: Mode) {
       );
       throw new SessionExpiredError("No saved session. Please sign in.");
     }
-    const response = await fetch(endpoint(prefix(mode) + "/refresh"), {
-      method: "POST",
-      signal: AbortSignal.timeout(15000),
-      credentials: native ? "omit" : "include",
-      headers: {
-        "Content-Type": "application/json",
-        ...(native ? {} : { "X-CSRF-Token": cookie(mode + "_csrf") }),
-      },
-      body: JSON.stringify(native ? { refresh_token: token } : {}),
-    });
-    if (epoch !== authEpoch) throw Error("Session restoration was superseded.");
-    if (response.status === 401 || response.status === 403) {
-      clearAccess();
-      let storageError: unknown;
-      try {
-        await removeRefreshToken();
-      } catch (e) {
-        storageError = e;
+    if (native) nativeRefresh = token;
+    onCredentialReady?.();
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal?.addEventListener("abort", cancel, { once: true });
+    const timer = setTimeout(cancel, 5000);
+    let response: Response;
+    try {
+      response = await fetch(endpoint(prefix(mode) + "/refresh"), {
+        method: "POST",
+        signal: controller.signal,
+        credentials: native ? "omit" : "include",
+        headers: {
+          "Content-Type": "application/json",
+          ...(native ? {} : { "X-CSRF-Token": cookie(mode + "_csrf") }),
+        },
+        body: JSON.stringify(native ? { refresh_token: token } : {}),
+      });
+      if (epoch !== authEpoch)
+        throw Error("Session restoration was superseded.");
+      if (response.status === 401 || response.status === 403) {
+        clearAccess();
+        void removeRefreshToken().catch(() =>
+          console.warn("Could not finish local session cleanup."),
+        );
+        window.dispatchEvent(
+          new CustomEvent("telite-auth-expired", { detail: mode }),
+        );
+        throw new SessionExpiredError(
+          "Your session has ended. Please sign in again.",
+        );
       }
-      // Best-effort server/cookie revocation. Do not recurse through the interceptor.
-      const controller = new AbortController(),
-        timer = setTimeout(() => controller.abort(), 8000);
-      try {
-        await fetch(endpoint(prefix(mode) + "/logout"), {
-          method: "POST",
-          credentials: native ? "omit" : "include",
-          signal: controller.signal,
-          headers: {
-            "Content-Type": "application/json",
-            ...(native ? {} : { "X-CSRF-Token": cookie(mode + "_csrf") }),
-          },
-          body: JSON.stringify(native ? { refresh_token: token } : {}),
-        });
-      } catch {
-        /* The rejected credential remains unusable; a future boot may retry cookie cleanup. */
-      } finally {
-        clearTimeout(timer);
-      }
-      if (storageError) throw storageError;
-      window.dispatchEvent(
-        new CustomEvent("telite-auth-expired", { detail: mode }),
-      );
-      throw new SessionExpiredError(
-        "Your session has ended. Please sign in again.",
-      );
+      if (!response.ok)
+        throw Error(
+          response.status === 429
+            ? "Session restoration is temporarily rate limited. Wait and retry."
+            : "The server could not restore your session. Retry shortly.",
+        );
+      await installSession(mode, await response.json(), epoch);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", cancel);
     }
-    if (!response.ok)
-      throw Error(
-        response.status === 429
-          ? "Session restoration is temporarily rate limited. Wait and retry."
-          : "The server could not restore your session. Retry shortly.",
-      );
-    await installSession(mode, await response.json(), epoch);
   };
   // Read the latest cookie/CSRF pair inside the cross-tab lock.
   const promise: Promise<void> = (
@@ -168,6 +174,28 @@ export async function refresh(mode: Mode) {
     });
   refreshing.set(mode, { epoch, promise });
   return promise;
+}
+export function abandonSession(mode: Mode) {
+  localStorage.setItem("telite-signed-out-" + mode, "true");
+  const token = nativeRefresh;
+  clearAccess();
+  void removeRefreshToken().catch(() =>
+    console.warn("Could not finish local session cleanup."),
+  );
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  void fetch(endpoint(prefix(mode) + "/logout"), {
+    method: "POST",
+    credentials: native ? "omit" : "include",
+    signal: controller.signal,
+    headers: {
+      "Content-Type": "application/json",
+      ...(native ? {} : { "X-CSRF-Token": cookie(mode + "_csrf") }),
+    },
+    body: JSON.stringify(native ? { refresh_token: token } : {}),
+  })
+    .catch(() => {})
+    .finally(() => clearTimeout(timer));
 }
 export async function logout(mode: Mode) {
   ending = true;

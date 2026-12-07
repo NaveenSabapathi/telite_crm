@@ -1,6 +1,6 @@
 import { navigationKey, savedPage } from "./navigation";
 import { native } from "../native/runtime";
-import React, { useEffect, useState, FormEvent } from "react";
+import React, { useEffect, useState, useRef, FormEvent } from "react";
 import {
   call,
   login,
@@ -10,6 +10,7 @@ import {
   Mode,
   SessionExpiredError,
   explicitlySignedOut,
+  abandonSession,
 } from "../api";
 import { OperationsWorkspace } from "../views/OperationsWorkspace";
 import { EnterpriseProvider } from "../enterprise/shared";
@@ -66,6 +67,7 @@ export default function Administration() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [sessionNote, setSessionNote] = useState("");
   const [page, setPage] = useState("companies");
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [selected, setSelected] = useState<Tenant | null>(null);
@@ -83,7 +85,11 @@ export default function Administration() {
     () => new URLSearchParams(location.hash.slice(1)).get("purpose") || "RESET",
   );
   const [resetDone, setResetDone] = useState(false);
-  const [boot, setBoot] = useState<"loading" | "ready" | "error">("loading");
+  const [boot, setBoot] = useState<"checking" | "loading" | "ready" | "error">(
+    "checking",
+  );
+  const startupAbort = useRef<AbortController | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
   const [bootError, setBootError] = useState("");
   const [bootAttempt, setBootAttempt] = useState(0);
   useEffect(() => {
@@ -92,32 +98,44 @@ export default function Administration() {
       setBoot("ready");
       return;
     }
-    setBoot("loading");
+    setBoot("checking");
     setBootError("");
-    // Native bridge calls and profile requests must not hold the splash forever.
+    const controller = new AbortController();
+    startupAbort.current = controller;
     const deadline = setTimeout(() => {
       active = false;
+      controller.abort();
+      setCanRetry(true);
       setBootError(
-        "Session restoration took too long. Check your connection and retry. If this persists, close and reopen the app. Your saved session has been kept.",
+        "Connection timed out. Sign in again or retry your connection.",
       );
       setBoot("error");
-    }, 20000);
+    }, 5000);
     void (async () => {
       try {
-        await refresh(mode);
+        await refresh(mode, controller.signal, () => {
+          if (active) setBoot("loading");
+        });
         if (!active) return;
-        const restored = await load(mode, 0, "");
+        const restored = await load(mode, 0, "", controller.signal);
         if (!active) return;
         setPage(savedPage(mode, restored));
         setSigned(true);
         setBoot("ready");
       } catch (e) {
-        if (!active) return;
+        if (!active || controller.signal.aborted) return;
         if (e instanceof SessionExpiredError) {
           setSigned(false);
           setProfile(null);
+          if (!e.message.startsWith("No saved session"))
+            setSessionNote(e.message);
           setBoot("ready");
         } else {
+          setCanRetry(
+            e instanceof TypeError ||
+              (e instanceof DOMException &&
+                ["AbortError", "TimeoutError"].includes(e.name)),
+          );
           setBootError((e as Error).message);
           setBoot("error");
         }
@@ -127,6 +145,7 @@ export default function Administration() {
     })();
     return () => {
       active = false;
+      controller.abort();
       clearTimeout(deadline);
     };
   }, [mode, bootAttempt]);
@@ -182,14 +201,20 @@ export default function Administration() {
       setBusy(false);
     }
   }
-  async function load(m = mode, start = offset, q = search) {
+  async function load(
+    m = mode,
+    start = offset,
+    q = search,
+    signal?: AbortSignal,
+  ) {
     if (m === "platform") {
       const [list, metrics, actor] = await Promise.all([
         call(
           `/api/v1/platform/tenants?limit=25&offset=${start}&q=${encodeURIComponent(q)}`,
+          { signal },
         ),
-        call("/api/v1/platform/health"),
-        call("/api/v1/platform/me"),
+        call("/api/v1/platform/health", { signal }),
+        call("/api/v1/platform/me", { signal }),
       ]);
       setTenants(list.data);
       setNext(list.next_offset);
@@ -198,10 +223,10 @@ export default function Administration() {
       setProfile(context);
       return context;
     } else {
-      const me = await call("/api/v1/me", {}, m);
+      const me = await call("/api/v1/me", { signal }, m);
       setProfile(me);
       if (me.user.role === "COMPANY_ADMIN")
-        setUsers((await call("/api/v1/users?limit=100", {}, m)).data);
+        setUsers((await call("/api/v1/users?limit=100", { signal }, m)).data);
       return me;
     }
   }
@@ -439,13 +464,24 @@ export default function Administration() {
   if (boot !== "ready")
     return (
       <main className="login">
-        <section className="login-card">
+        <section
+          className="login-card boot-card"
+          aria-busy={boot === "checking" || boot === "loading"}
+        >
+          <div className="brand">
+            T<span>Telite CRM</span>
+          </div>
+          {(boot === "checking" || boot === "loading") && (
+            <div className="boot-spinner" aria-hidden="true" />
+          )}
           <h1>
-            {boot === "loading"
-              ? "Restoring your session…"
-              : "Unable to restore your session"}
+            {boot === "checking"
+              ? "Telite CRM"
+              : boot === "loading"
+                ? "Restoring your session…"
+                : "Unable to restore your session"}
           </h1>
-          {boot === "loading" ? (
+          {boot === "checking" ? null : boot === "loading" ? (
             <p role="status">Connecting securely to your workspace…</p>
           ) : (
             <>
@@ -453,9 +489,27 @@ export default function Administration() {
                 {bootError ||
                   "Connection unavailable. Your saved session has been kept."}
               </p>
-              <button onClick={() => setBootAttempt((n) => n + 1)}>
-                Retry session restoration
+              <button
+                onClick={() => {
+                  startupAbort.current?.abort();
+                  abandonSession(mode);
+                  setSigned(false);
+                  setProfile(null);
+                  setBoot("ready");
+                  setError("");
+                  setSessionNote("Please sign in again.");
+                }}
+              >
+                Sign in again
               </button>
+              {canRetry && (
+                <button
+                  className="secondary"
+                  onClick={() => setBootAttempt((n) => n + 1)}
+                >
+                  Retry connection
+                </button>
+              )}
             </>
           )}
         </section>
@@ -465,7 +519,7 @@ export default function Administration() {
     return (
       <main className="login">
         <aside className="login-story">
-          <div className="eyebrow">HARDWARE SALES & FIELD SERVICE</div>
+          <div className="eyebrow">YOUR PEOPLE. YOUR WORK. ONE WORKSPACE.</div>
           <h1>
             A clear view.
             <br />
@@ -484,6 +538,11 @@ export default function Administration() {
           </div>
           <h2>Welcome back</h2>
           <p>Sign in to your administration workspace.</p>
+          {sessionNote && (
+            <p className="hint" role="status">
+              {sessionNote}
+            </p>
+          )}
           <div className="tabs">
             <button
               disabled={native}
@@ -523,7 +582,7 @@ export default function Administration() {
               name="email"
               type="email"
               required
-              autoComplete="username"
+              autoComplete="email"
             />
             <Field
               label="Password"
@@ -556,7 +615,11 @@ export default function Administration() {
           </button>
           {mode === "tenant" && (
             <details>
-              <summary>Forgot your password?</summary>
+              <summary>Forgot password / Contact Admin</summary>
+              <p className="hint">
+                Request a reset link below or contact your company administrator
+                for your company slug and account access.
+              </p>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();

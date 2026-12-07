@@ -1,3 +1,4 @@
+import { Empty } from "../enterprise/shared";
 import { MetadataEditor } from "../enterprise/Metadata";
 import { useEffect, useState } from "react";
 import { Field } from "../components/Field";
@@ -49,7 +50,9 @@ export function Leads({ profile, run, locate }: any) {
             )}
           </button>
         ))}
-        {!rows.length && <p>No leads yet.</p>}
+        {!rows.length && (
+          <Empty>No leads yet. New opportunities will appear here.</Empty>
+        )}
         <div className="actions">
           <button disabled={!offset} onClick={() => setOffset(offset - 25)}>
             Previous leads
