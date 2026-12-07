@@ -1,15 +1,18 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { native } from "./runtime";
-const key = "telite.auth.refresh";
+// These native method names and key prefix belong to the pinned 8.0.1 plugin.
+// Using its Android bridge directly avoids loading its JS facade or Web fallback.
+const prefixedKey = "capacitor-storage_telite.auth.refresh";
 const recovery = registerPlugin<{
   hasSession(): Promise<{ present: boolean }>;
+  getSession(options: {
+    prefixedKey: string;
+  }): Promise<{ data: string | null }>;
+  setSession(options: { prefixedKey: string; data: string }): Promise<void>;
   clearSession(): Promise<void>;
 }>("AuthSession");
 export class StoredSessionError extends Error {}
-export async function bounded<T>(
-  operation: Promise<T>,
-  ms: number,
-): Promise<T> {
+export async function bounded<T>(operation: Promise<T>, ms = 2000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -28,22 +31,36 @@ export async function bounded<T>(
     clearTimeout(timer);
   }
 }
-async function storage() {
+function requireStorage() {
   if (
     !native ||
     Capacitor.getPlatform() !== "android" ||
-    !Capacitor.isPluginAvailable("SecureStorage")
+    !Capacitor.isPluginAvailable("SecureStorage") ||
+    !Capacitor.isPluginAvailable("AuthSession")
   )
     throw new StoredSessionError(
       "Encrypted Android session storage is unavailable.",
     );
-  // The plugin's plaintext Web fallback must never be loaded.
-  return (await import("@aparajita/capacitor-secure-storage")).SecureStorage;
+}
+let revision = 0;
+let mutations: Promise<void> = Promise.resolve();
+export function cancelSessionPersistence() {
+  revision++;
+}
+function serialize(operation: () => Promise<void>) {
+  const result = mutations.then(operation);
+  mutations = result.catch(() => {});
+  return result;
+}
+async function resetEntry() {
+  await bounded(recovery.clearSession());
 }
 export async function clearStoredSession() {
   if (!native) return;
-  // This also deletes orphaned ciphertext when its Keystore alias no longer exists.
-  await bounded(recovery.clearSession(), 750);
+  cancelSessionPersistence();
+  // Ordered after writes, including timed-out bridge calls. Capacitor's native
+  // task handler also executes these operations in posting order.
+  await serialize(resetEntry);
 }
 export async function recoverStoredSession(
   read: () => Promise<string | null>,
@@ -68,20 +85,38 @@ export async function recoverStoredSession(
 export async function readRefreshToken(): Promise<string> {
   if (!native) return "";
   return recoverStoredSession(async () => {
-    const { present } = await bounded(recovery.hasSession(), 750);
+    const { present } = await bounded(recovery.hasSession());
     if (!present) return "";
-    return bounded(
-      storage().then((store) => store.getItem(key)),
-      1000,
-    );
+    requireStorage();
+    const { data } = await bounded(recovery.getSession({ prefixedKey }));
+    if (data !== null && (typeof data !== "string" || data.length > 512))
+      throw new StoredSessionError("Invalid saved session.");
+    return data;
   }, clearStoredSession);
 }
-export async function saveRefreshToken(token: string) {
+export async function saveRefreshToken(token: string, isCurrent = () => true) {
   if (!native) return;
   if (!token) throw Error("The server returned no native refresh token.");
-  await bounded(
-    storage().then((store) => store.setItem(key, token)),
-    1500,
-  );
+  const generation = ++revision;
+  const current = () => generation === revision && isCurrent();
+  await serialize(async () => {
+    if (!current()) return;
+    const write = async () => {
+      requireStorage();
+      await bounded(recovery.setSession({ prefixedKey, data: token }));
+    };
+    try {
+      await write();
+    } catch {
+      console.warn(
+        "Encrypted session write failed; resetting this device's session key before retrying.",
+      );
+      if (!current()) return;
+      await resetEntry().catch(() =>
+        console.warn("Session key reset did not finish."),
+      );
+      if (current()) await write();
+    }
+  });
 }
 export const removeRefreshToken = clearStoredSession;

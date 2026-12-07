@@ -14,9 +14,9 @@ Concurrent unauthorized requests share one refresh promise and retry once. Web L
 
 `@aparajita/capacitor-secure-storage` 8.0.1 stores the refresh credential using Android Keystore-backed AES-GCM encryption. Only the native Android implementation is loaded; the plugin's browser fallback is never used. No auth credentials are stored in Capacitor Preferences, localStorage or sessionStorage. Native bridge logging is disabled.
 
-Native login sends `client_type: "native"`. Startup reads the encrypted refresh token, posts it as JSON to the existing refresh endpoint, and saves the rotated credential before exposing the new in-memory access token. Native requests omit cookies. Logout removes the exact secure-storage key and revokes the server session. Missing credentials open sign-in immediately. Storage errors trigger exact-key cleanup and open sign-in with an expiry helper note, without falling back to plaintext storage.
+Native login sends `client_type: "native"`. Startup reads the encrypted refresh token, posts it as JSON to the existing refresh endpoint, and activates the new in-memory tokens immediately. Encrypted persistence is attempted in the background; a storage failure does not revoke or block the active session. Native requests omit cookies. Logout removes the exact secure-storage key and revokes the server session. Missing credentials open sign-in immediately. Storage errors trigger exact-key cleanup and open sign-in with an expiry helper note, without falling back to plaintext storage.
 
-Version 0.3.2 uses Android versionCode 3. Build with the production HTTPS API origin and sync before compiling, as documented in `../PLAYSTORE_DEPLOY.md`. Existing installations require one new sign-in because earlier APKs kept the refresh credential only in memory. Install updates using the same signing certificate; uninstalling removes local session data. A debug APK cannot update an installation signed with a different certificate.
+Version 0.3.3 defaults to Android versionCode 4; CI uses monotonically increasing `1000 + run_number` codes. Build with the production HTTPS API origin and sync before compiling, as documented in `../PLAYSTORE_DEPLOY.md`. Existing installations require one new sign-in because earlier APKs kept the refresh credential only in memory. Install updates using the same signing certificate; uninstalling removes local session data. A debug APK cannot update an installation signed with a different certificate.
 
 ## Verification
 
@@ -25,3 +25,5 @@ Startup and refresh requests have five-second deadlines. Empty native storage is
 Automated coverage includes persistent cookie flags, cookie rotation and logout revocation, native JSON rotation with preserved family/absolute expiry, browser reload with no login flash and unchanged URL, restored report selection, recoverable network failure, concurrent unauthorized requests with one refresh, and explicit logout followed by reload. Existing tenant-isolation and feature tests remain included.
 
 Before distributing an APK, test on a physical Android device: sign in, force-stop/reopen, reload the WebView, disconnect/reconnect the network, explicitly sign out/reopen, and revoke the session from another client. These device scenarios are distinct from the automated browser suite and native compile/lint checks.
+
+See `ANDROID_STORAGE_AND_UPGRADES.md` for two-second native storage limits, persistence recovery and signing requirements for in-place APK updates.

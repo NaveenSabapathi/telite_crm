@@ -1,7 +1,7 @@
 name: Android verification
 on:
   push:
-    branches: [main, 'feature/checkpoint-3-android', 'fix/automatic-session-restoration', 'fix/android-session-recovery-polish']
+    branches: [main, 'feature/checkpoint-3-android', 'fix/automatic-session-restoration', 'fix/android-session-recovery-polish', 'fix/native-storage-login-upgrades']
   pull_request:
     paths: ['frontend/**', '.github/workflows/android.yml']
 permissions:
@@ -10,6 +10,11 @@ jobs:
   debug:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      CRM_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.CRM_ANDROID_KEYSTORE_PASSWORD }}
+      CRM_DEBUG_KEY_ALIAS: ${{ secrets.CRM_ANDROID_KEY_ALIAS }}
+      CRM_DEBUG_KEY_PASSWORD: ${{ secrets.CRM_ANDROID_KEY_PASSWORD }}
+      CRM_DEBUG_CERT_SHA256: ${{ secrets.CRM_ANDROID_CERT_SHA256 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,6 +31,31 @@ jobs:
           packages: platform-tools
       - name: Install pinned Android SDK
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;35.0.0'
+      - name: Configure persistent upgrade signing
+        id: signing
+        env:
+          CRM_KEYSTORE_BASE64: ${{ secrets.CRM_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          python3 - <<'PY_SIGN'
+          import os, base64
+          from pathlib import Path
+          keys = ['CRM_KEYSTORE_BASE64','CRM_DEBUG_KEYSTORE_PASSWORD','CRM_DEBUG_KEY_ALIAS','CRM_DEBUG_KEY_PASSWORD']
+          supplied = [bool(os.environ.get(k)) for k in keys]
+          if any(supplied) and not all(supplied):
+              raise SystemExit('Configure all four CRM_ANDROID signing secrets; partial signing configuration is not safe.')
+          with open(os.environ['GITHUB_ENV'], 'a') as env, open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              env.write(f"CRM_VERSION_CODE={1000 + int(os.environ['GITHUB_RUN_NUMBER'])}\n")
+              if all(supplied):
+                  target = Path(os.environ['RUNNER_TEMP']) / 'telite-crm-debug.p12'
+                  target.write_bytes(base64.b64decode(os.environ['CRM_KEYSTORE_BASE64'], validate=True))
+                  target.chmod(0o600)
+                  env.write(f"CRM_DEBUG_KEYSTORE_PATH={target}\nCRM_REQUIRE_UPGRADE_SIGNING=true\n")
+                  output.write('artifact=telite-crm-android-upgrade\n')
+              else:
+                  output.write('artifact=telite-crm-android-verification-only\n')
+                  with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                      summary.write('No persistent signing key configured. This APK verifies the code but cannot promise an in-place update of an existing installation. Configure CRM_ANDROID signing secrets using the original key.\n')
+          PY_SIGN
       - name: Build bundled debug APK
         working-directory: frontend
         env:
@@ -39,11 +69,12 @@ jobs:
           ./gradlew :app:lintDebug --no-daemon
           python3 ../scripts/check-manifest.py
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: success()
         with:
-          name: telite-crm-android-debug
+          name: ${{ steps.signing.outputs.artifact }}
           path: |
             frontend/android/app/build/outputs/apk/debug/*.apk
+            frontend/android/app/build/outputs/apk/debug/signing-info.json
             frontend/android/app/build/reports/lint-results-debug.html
           if-no-files-found: error
           retention-days: 7

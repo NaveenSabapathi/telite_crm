@@ -269,6 +269,7 @@ for (const failure of ["empty", "corrupt", "stalled"] as const) {
             name: "AuthSession",
             methods: [
               { name: "hasSession", rtype: "promise" },
+              { name: "getSession", rtype: "promise" },
               { name: "clearSession", rtype: "promise" },
             ],
           },
@@ -292,7 +293,7 @@ for (const failure of ["empty", "corrupt", "stalled"] as const) {
             (window as any).clearedSession = true;
             return;
           }
-          if (plugin === "SecureStorage") {
+          if (method === "getSession") {
             if (failure === "stalled") return new Promise(() => {});
             throw Error("Keystore invalidated");
           }

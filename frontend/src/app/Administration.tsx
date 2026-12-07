@@ -11,6 +11,7 @@ import {
   SessionExpiredError,
   explicitlySignedOut,
   abandonSession,
+  hasRecoverableSession,
 } from "../api";
 import { OperationsWorkspace } from "../views/OperationsWorkspace";
 import { EnterpriseProvider } from "../enterprise/shared";
@@ -606,13 +607,15 @@ export default function Administration() {
               {busy ? "Signing in…" : "Sign in securely →"}
             </button>
           </form>
-          <button
-            className="ghost"
-            disabled={busy}
-            onClick={() => setBootAttempt((n) => n + 1)}
-          >
-            Resume existing session
-          </button>
+          {hasRecoverableSession(mode) && (
+            <button
+              className="ghost"
+              disabled={busy}
+              onClick={() => setBootAttempt((n) => n + 1)}
+            >
+              Resume existing session
+            </button>
+          )}
           {mode === "tenant" && (
             <details>
               <summary>Forgot password / Contact Admin</summary>

@@ -27,3 +27,7 @@ test-results/
 local.properties
 frontend/android/app/src/main/assets/
 frontend/android/capacitor-cordova-android-plugins/
+
+# Signing keys must never enter the repository.
+*.p12
+*.pfx

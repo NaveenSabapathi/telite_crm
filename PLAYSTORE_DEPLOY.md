@@ -16,7 +16,7 @@ npm run android:debug
 
 Set `VITE_API_ORIGIN` to the actual deployed CRM HTTPS origin, without a path or trailing slash, before each native build. It is a public build setting, not a secret. `android:debug` runs the web production build, `cap sync android` and Gradle `assembleDebug`. The generated APK is `frontend/android/app/build/outputs/apk/debug/app-debug.apk`. Normal `npm run build` produces the same-origin website without a native API override.
 
-The native app uses bearer authentication with the existing backend's `client_type=native` flow. Access tokens stay in memory. Rotating refresh tokens are encrypted with Android Keystore through the pinned `@aparajita/capacitor-secure-storage` plugin, allowing silent restoration on app restart/WebView reload. Network/server errors retain the saved session and show a retry screen; explicit 401/403 rejection or sign-out clears it. Tokens are not stored in Preferences, localStorage or the APK. Preferences holds only the installation ID. The tenant API permits the exact bundled WebView origin `https://localhost` with explicit methods/headers and without cookie credentials. Platform administration remains web-only. Deploy the backend CORS change before using the Android app; never allow arbitrary origins or disable HTTPS verification.
+The native app uses bearer authentication with the existing backend's `client_type=native` flow. Access and native refresh tokens remain active in memory immediately after authentication; encrypted persistence runs in the background and does not block login on a storage failure. Every native storage call has a two-second bound, with exact-key reset and one write retry. Rotating refresh tokens are encrypted with Android Keystore through the pinned `@aparajita/capacitor-secure-storage` plugin, allowing silent restoration on app restart/WebView reload. Network/server errors retain the saved session and show a retry screen; explicit 401/403 rejection or sign-out clears it. Tokens are not stored in Preferences, localStorage or the APK. Preferences holds only the installation ID. The tenant API permits the exact bundled WebView origin `https://localhost` with explicit methods/headers and without cookie credentials. Platform administration remains web-only. Deploy the backend CORS change before using the Android app; never allow arbitrary origins or disable HTTPS verification.
 
 ## Camera, GPS, files and permission behavior
 
@@ -53,8 +53,8 @@ read -rs -p 'Keystore password: ' CRM_KEYSTORE_PASSWORD; echo
 export CRM_KEYSTORE_PASSWORD
 read -rs -p 'Key password: ' CRM_KEY_PASSWORD; echo
 export CRM_KEY_PASSWORD
-export CRM_VERSION_CODE=3
-export CRM_VERSION_NAME=0.3.2
+export CRM_VERSION_CODE=4
+export CRM_VERSION_NAME=0.3.3
 npm run android:release
 unset CRM_KEYSTORE_PASSWORD CRM_KEY_PASSWORD
 ```
@@ -80,7 +80,7 @@ adb logcat -c
 adb logcat --pid="$(adb shell pidof -s com.telitesystems.crm)"
 ```
 
-On Android 13+, test notification denial and later grant in OS Settings. Test precise/approximate location, GPS disabled, camera denial/cancellation, front-camera absence, screen rotation, background/resume during capture, process death and offline requests. Check that cancelling capture produces no attendance record. Verify both punches with photos and fresh GPS, report PDF/XLSX share, expenses, OD, notifications, sign-out and account deletion. Use a staging tenant for deletion tests. Debug APKs from different CI runs may use different debug signing keys; use a dedicated test device and do not uninstall a production app just to bypass a signature mismatch. Exercise a night shift in the tenant timezone, revoke a session, and confirm another tenant cannot access records. Do not capture customer/employee data in public test screenshots or paste tokens into issue reports.
+On Android 13+, test notification denial and later grant in OS Settings. Test precise/approximate location, GPS disabled, camera denial/cancellation, front-camera absence, screen rotation, background/resume during capture, process death and offline requests. Check that cancelling capture produces no attendance record. Verify both punches with photos and fresh GPS, report PDF/XLSX share, expenses, OD, notifications, sign-out and account deletion. Use a staging tenant for deletion tests. For upgrade-capable test APKs, configure persistent CRM_ANDROID signing secrets and reuse the installed app's original certificate as described in `docs/ANDROID_STORAGE_AND_UPGRADES.md`. Unsigned-identity verification builds are explicitly named `telite-crm-android-verification-only`; they cannot promise an update of a previous installation. Never uninstall a production app merely to bypass a signing mismatch. Exercise a night shift in the tenant timezone, revoke a session, and confirm another tenant cannot access records. Do not capture customer/employee data in public test screenshots or paste tokens into issue reports.
 
 ## Privacy and account deletion
 

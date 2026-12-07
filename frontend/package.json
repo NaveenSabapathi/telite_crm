@@ -1,6 +1,6 @@
 {
   "name": "telite-crm-portal",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,8 @@
     "test:e2e": "playwright test",
     "android:debug": "node scripts/android-build.mjs debug",
     "android:release": "node scripts/android-build.mjs release",
-    "android:sync": "cap sync android"
+    "android:sync": "cap sync android",
+    "android:upgrade": "node scripts/android-build.mjs upgrade"
   },
   "dependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

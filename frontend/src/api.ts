@@ -4,6 +4,7 @@ import {
   saveRefreshToken,
   removeRefreshToken,
   StoredSessionError,
+  cancelSessionPersistence,
 } from "./native/session";
 export type Mode = "platform" | "tenant";
 export class SessionExpiredError extends Error {}
@@ -12,8 +13,13 @@ let access = "",
 let accessMode: Mode | null = null;
 let authEpoch = 0;
 let ending = false;
+const recoverable = new Set<Mode>();
+export const hasRecoverableSession = (mode: Mode) =>
+  !explicitlySignedOut(mode) && recoverable.has(mode);
 const refreshing = new Map<Mode, { epoch: number; promise: Promise<void> }>();
 export function clearAccess() {
+  cancelSessionPersistence();
+  recoverable.clear();
   access = "";
   nativeRefresh = "";
   accessMode = null;
@@ -53,11 +59,29 @@ async function installSession(mode: Mode, data: any, epoch: number) {
     );
     throw Error("Your signed-in account changed. Restoring its workspace.");
   }
-  if (native) await saveRefreshToken(data.refresh_token);
+  if (native && (typeof data.refresh_token !== "string" || !data.refresh_token))
+    throw Error("The server returned no native refresh token.");
   if (epoch !== authEpoch) throw Error("Session restoration was superseded.");
   access = data.access_token;
   nativeRefresh = data.refresh_token || "";
   accessMode = mode;
+  if (native) {
+    const token = nativeRefresh;
+    void saveRefreshToken(
+      token,
+      () => epoch === authEpoch && nativeRefresh === token && !ending,
+    )
+      .then(() => {
+        if (epoch === authEpoch && nativeRefresh === token)
+          recoverable.add(mode);
+      })
+      .catch(() => {
+        if (epoch === authEpoch) recoverable.delete(mode);
+        console.warn(
+          "Session is active in memory. Encrypted persistence failed; sign-in may be required after restart.",
+        );
+      });
+  }
 }
 export async function login(mode: Mode, body: unknown) {
   if (native && mode === "platform")
@@ -72,19 +96,7 @@ export async function login(mode: Mode, body: unknown) {
     mode,
     false,
   );
-  try {
-    await installSession(mode, data, epoch);
-  } catch (error) {
-    // A failed Keystore write must not turn into plaintext persistence.
-    if (native && data.refresh_token)
-      await fetch(endpoint(prefix(mode) + "/logout"), {
-        method: "POST",
-        credentials: "omit",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: data.refresh_token }),
-      }).catch(() => {});
-    throw error;
-  }
+  await installSession(mode, data, epoch);
   localStorage.removeItem("telite-signed-out-" + mode);
 }
 export async function refresh(
@@ -119,6 +131,7 @@ export async function refresh(
       throw new SessionExpiredError("No saved session. Please sign in.");
     }
     if (native) nativeRefresh = token;
+    recoverable.add(mode);
     onCredentialReady?.();
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -234,7 +247,11 @@ export async function logout(mode: Mode) {
   } finally {
     clearAccess();
     try {
-      await removeRefreshToken();
+      await removeRefreshToken().catch(() =>
+        console.warn(
+          "Signed out locally; encrypted session cleanup could not finish.",
+        ),
+      );
     } finally {
       const { clearInstallation, FrontCamera } =
         await import("./native/runtime");

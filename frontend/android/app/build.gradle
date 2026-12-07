@@ -9,8 +9,8 @@ android {
         applicationId "com.telitesystems.crm"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode Integer.parseInt(System.getenv('CRM_VERSION_CODE') ?: '3')
-        versionName System.getenv('CRM_VERSION_NAME') ?: '0.3.2'
+        versionCode Integer.parseInt(System.getenv('CRM_VERSION_CODE') ?: '4')
+        versionName System.getenv('CRM_VERSION_NAME') ?: '0.3.3'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -19,6 +19,14 @@ android {
         }
     }
     signingConfigs {
+        debug {
+            if (System.getenv('CRM_DEBUG_KEYSTORE_PATH')) {
+                storeFile file(System.getenv('CRM_DEBUG_KEYSTORE_PATH'))
+                storePassword System.getenv('CRM_DEBUG_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('CRM_DEBUG_KEY_ALIAS')
+                keyPassword System.getenv('CRM_DEBUG_KEY_PASSWORD')
+            }
+        }
         release {
             if (System.getenv('CRM_KEYSTORE_PATH')) {
                 storeFile file(System.getenv('CRM_KEYSTORE_PATH'))
@@ -75,6 +83,16 @@ gradle.taskGraph.whenReady { graph ->
     if (graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') }) {
         ['CRM_KEYSTORE_PATH','CRM_KEYSTORE_PASSWORD','CRM_KEY_ALIAS','CRM_KEY_PASSWORD'].each { key ->
             if (!System.getenv(key)) throw new GradleException("Missing release signing setting: " + key)
+        }
+    }
+}
+
+// Never silently substitute a fresh runner key for a requested upgrade build.
+gradle.taskGraph.whenReady { graph ->
+    def keys = ['CRM_DEBUG_KEYSTORE_PATH','CRM_DEBUG_KEYSTORE_PASSWORD','CRM_DEBUG_KEY_ALIAS','CRM_DEBUG_KEY_PASSWORD']
+    if (System.getenv('CRM_REQUIRE_UPGRADE_SIGNING') == 'true' || keys.any { System.getenv(it) }) {
+        keys.each { key ->
+            if (!System.getenv(key)) throw new GradleException("Missing persistent debug signing setting: " + key)
         }
     }
 }
