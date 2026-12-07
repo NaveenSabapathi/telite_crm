@@ -20,6 +20,8 @@ Version 0.3.1 uses Android versionCode 2. Build with the production HTTPS API or
 
 ## Verification
 
+Startup has a 20-second overall deadline, refresh HTTP requests have a 15-second timeout, and native secure-storage reads have an 8-second deadline. A stalled dependency shows a recoverable error instead of keeping the restoring screen indefinitely. Timeout does not delete the saved credential. A late startup completion cannot replace the retry screen with an outdated workspace. Native writes are not raced against another write on retry; an unresponsive bridge may require closing and reopening the app.
+
 Automated coverage includes persistent cookie flags, cookie rotation and logout revocation, native JSON rotation with preserved family/absolute expiry, browser reload with no login flash and unchanged URL, restored report selection, recoverable network failure, concurrent unauthorized requests with one refresh, and explicit logout followed by reload. Existing tenant-isolation and feature tests remain included.
 
 Before distributing an APK, test on a physical Android device: sign in, force-stop/reopen, reload the WebView, disconnect/reconnect the network, explicitly sign out/reopen, and revoke the session from another client. These device scenarios are distinct from the automated browser suite and native compile/lint checks.

@@ -94,6 +94,14 @@ export default function Administration() {
     }
     setBoot("loading");
     setBootError("");
+    // Native bridge calls and profile requests must not hold the splash forever.
+    const deadline = setTimeout(() => {
+      active = false;
+      setBootError(
+        "Session restoration took too long. Check your connection and retry. If this persists, close and reopen the app. Your saved session has been kept.",
+      );
+      setBoot("error");
+    }, 20000);
     void (async () => {
       try {
         await refresh(mode);
@@ -113,10 +121,13 @@ export default function Administration() {
           setBootError((e as Error).message);
           setBoot("error");
         }
+      } finally {
+        clearTimeout(deadline);
       }
     })();
     return () => {
       active = false;
+      clearTimeout(deadline);
     };
   }, [mode, bootAttempt]);
   useEffect(() => {

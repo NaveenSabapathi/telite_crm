@@ -15,12 +15,25 @@ async function storage() {
 }
 export async function readRefreshToken(): Promise<string> {
   if (!native) return "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return (await (await storage()).getItem(key)) || "";
+    return (
+      (await Promise.race([
+        storage().then((store) => store.getItem(key)),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(Error("Secure storage timed out")),
+            8000,
+          );
+        }),
+      ])) || ""
+    );
   } catch {
     throw Error(
       "Could not read the encrypted session. Unlock the device and retry.",
     );
+  } finally {
+    clearTimeout(timer);
   }
 }
 export async function saveRefreshToken(token: string) {

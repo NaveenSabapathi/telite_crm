@@ -104,6 +104,7 @@ export async function refresh(mode: Mode) {
     }
     const response = await fetch(endpoint(prefix(mode) + "/refresh"), {
       method: "POST",
+      signal: AbortSignal.timeout(15000),
       credentials: native ? "omit" : "include",
       headers: {
         "Content-Type": "application/json",

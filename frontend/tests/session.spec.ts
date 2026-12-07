@@ -161,3 +161,82 @@ test("parallel unauthorized requests rotate once and logout stays signed out aft
     page.getByRole("button", { name: "Sign in securely" }),
   ).toBeVisible();
 });
+
+test("a stalled refresh exits the splash and can be retried without losing the cookie", async ({
+  page,
+  context,
+}) => {
+  seed();
+  await signIn(page);
+  const saved = (await context.cookies()).find(
+    (c) => c.name === "tenant_refresh",
+  )!.value;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v1/auth/refresh", async (route) => {
+    await held;
+    await route.abort().catch(() => {});
+  });
+  try {
+    await page.reload();
+    await expect(
+      page.getByRole("heading", {
+        name: "Unable to restore your session",
+        exact: true,
+      }),
+    ).toBeVisible({ timeout: 22000 });
+    await expect(
+      page.getByRole("button", { name: "Sign in securely" }),
+    ).toHaveCount(0);
+    expect(
+      (await context.cookies()).find((c) => c.name === "tenant_refresh")?.value,
+    ).toBe(saved);
+  } finally {
+    release();
+    await page.unroute("**/api/v1/auth/refresh");
+  }
+  await page
+    .getByRole("button", { name: "Retry session restoration", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Today's operations", exact: true }),
+  ).toBeVisible();
+});
+
+test("a stalled profile request cannot hold the startup splash indefinitely", async ({
+  page,
+}) => {
+  seed();
+  await signIn(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v1/me", async (route) => {
+    await held;
+    await route.abort().catch(() => {});
+  });
+  try {
+    await page.reload();
+    await expect(
+      page.getByRole("heading", {
+        name: "Unable to restore your session",
+        exact: true,
+      }),
+    ).toBeVisible({ timeout: 25000 });
+    await expect(
+      page.getByRole("button", { name: "Sign in securely" }),
+    ).toHaveCount(0);
+  } finally {
+    release();
+    await page.unroute("**/api/v1/me");
+  }
+  await page
+    .getByRole("button", { name: "Retry session restoration", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Today's operations", exact: true }),
+  ).toBeVisible();
+});
